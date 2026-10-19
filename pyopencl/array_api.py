@@ -1,0 +1,1901 @@
+"""Array API standard implementation for PyOpenCL."""
+
+from __future__ import annotations
+
+
+__copyright__ = "Copyright (C) 2026 University of Illinois Board of Trustees"
+
+__license__ = """
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+"""
+
+import math
+import sys
+from dataclasses import dataclass
+from typing import (
+    TYPE_CHECKING,
+    Any,
+    Final,
+    Literal,
+    NamedTuple,
+    Protocol,
+    TypeAlias,
+    TypeVar,
+)
+
+import numpy as np
+from typing_extensions import Buffer as SupportsBufferProtocol
+
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from numpy.typing import DTypeLike
+
+    import pyopencl as cl
+    import pyopencl.array as cl_array
+
+
+# {{{ types
+
+Array: TypeAlias = "cl_array.Array"
+Device: TypeAlias = "cl.Device | cl.CommandQueue | str | None"
+
+_T_co = TypeVar("_T_co", covariant=True)
+
+
+class NestedSequence(Protocol[_T_co]):
+    def __getitem__(self, key: int, /) -> _T_co | NestedSequence[_T_co]:
+        ...
+
+    def __len__(self, /) -> int:
+        ...
+
+
+@dataclass(frozen=True)
+class finfo_object:  # ruff: ignore[invalid-class-name]
+    """Information about floating-point data types."""
+
+    bits: int
+    eps: float
+    max: float
+    min: float
+    smallest_normal: float
+    dtype: np.dtype[Any]
+
+
+@dataclass(frozen=True)
+class iinfo_object:  # ruff: ignore[invalid-class-name]
+    """Information about integer data types."""
+
+    bits: int
+    max: int
+    min: int
+    dtype: np.dtype[Any]
+
+
+Capabilities: TypeAlias = dict[str, Any]
+DefaultDataTypes: TypeAlias = dict[str, np.dtype[Any]]
+DataTypes: TypeAlias = dict[str, np.dtype[Any]]
+
+
+class Info(Protocol):
+    """Namespace returned by :func:`__array_namespace_info__`."""
+
+    def capabilities(self) -> Capabilities:
+        ...
+
+    def default_device(self) -> Device:
+        ...
+
+    def default_dtypes(self, *, device: Device | None = None) -> DefaultDataTypes:
+        ...
+
+    def devices(self) -> list[Device]:
+        ...
+
+    def dtypes(
+        self,
+        *,
+        device: Device | None = None,
+        kind: str | tuple[str, ...] | None = None,
+    ) -> DataTypes:
+        ...
+
+
+class UniqueAllResult(NamedTuple):
+    values: Array
+    indices: Array
+    inverse_indices: Array
+    counts: Array
+
+
+class UniqueCountsResult(NamedTuple):
+    values: Array
+    counts: Array
+
+
+class UniqueInverseResult(NamedTuple):
+    values: Array
+    inverse_indices: Array
+
+
+class EighResult(NamedTuple):
+    eigenvalues: Array
+    eigenvectors: Array
+
+
+class EigResult(NamedTuple):
+    eigenvalues: Array
+    eigenvectors: Array
+
+
+class QRResult(NamedTuple):
+    Q: Array
+    R: Array
+
+
+class SlogdetResult(NamedTuple):
+    sign: Array
+    logabsdet: Array
+
+
+class SVDResult(NamedTuple):
+    U: Array
+    S: Array
+    Vh: Array
+
+# }}}
+
+
+# {{{ version
+
+__array_api_version__: Final = "2025.12"
+
+# }}}
+
+
+# {{{ constants
+
+e: Final = math.e
+inf: Final = math.inf
+nan: Final = math.nan
+newaxis: Final = None
+pi: Final = math.pi
+
+# }}}
+
+
+# {{{ data types
+
+bool: Final = np.bool_
+int8: Final = np.int8
+int16: Final = np.int16
+int32: Final = np.int32
+int64: Final = np.int64
+uint8: Final = np.uint8
+uint16: Final = np.uint16
+uint32: Final = np.uint32
+uint64: Final = np.uint64
+float32: Final = np.float32
+float64: Final = np.float64
+complex64: Final = np.complex64
+complex128: Final = np.complex128
+
+# }}}
+
+
+# {{{ data type functions
+
+def astype(
+    x: Array,
+    dtype: DTypeLike,
+    /,
+    *,
+    copy: bool = True,
+    device: Device | None = None,
+) -> Array:
+    """Copies an array to a specified data type irrespective of type promotion rules."""
+    raise NotImplementedError
+
+
+def can_cast(from_: DTypeLike | Array, to: DTypeLike, /) -> bool:
+    """Determines if one data type can be cast to another data type according to
+    type promotion rules.
+    """
+    raise NotImplementedError
+
+
+def finfo(type: DTypeLike | Array, /) -> finfo_object:
+    """Machine limits for floating-point data types."""
+    raise NotImplementedError
+
+
+def iinfo(type: DTypeLike | Array, /) -> iinfo_object:
+    """Machine limits for integer data types."""
+    raise NotImplementedError
+
+
+def isdtype(
+    dtype: DTypeLike,
+    kind: DTypeLike | str | tuple[DTypeLike | str, ...],
+) -> bool:
+    """Returns a boolean indicating whether a provided dtype is of a specified
+    data type kind.
+    """
+    raise NotImplementedError
+
+
+def result_type(
+    *arrays_and_dtypes: Array | complex | bool | DTypeLike,
+) -> np.dtype[Any]:
+    """Returns the dtype that results from applying type promotion rules to the
+    arguments.
+    """
+    raise NotImplementedError
+
+# }}}
+
+
+# {{{ creation functions
+
+def arange(
+    start: float,
+    /,
+    stop: float | None = None,
+    step: float = 1,
+    *,
+    dtype: DTypeLike | None = None,
+    device: Device | None = None,
+) -> Array:
+    """Returns evenly spaced values within the half-open interval [start, stop)
+    as a one-dimensional array.
+    """
+    raise NotImplementedError
+
+
+def asarray(
+    obj: Array | bool | complex | NestedSequence[Any] | SupportsBufferProtocol,
+    /,
+    *,
+    dtype: DTypeLike | None = None,
+    device: Device | None = None,
+    copy: bool | None = None,
+) -> Array:
+    """Converts the input to an array."""
+    raise NotImplementedError
+
+
+def empty(
+    shape: int | tuple[int, ...],
+    *,
+    dtype: DTypeLike | None = None,
+    device: Device | None = None,
+) -> Array:
+    """Returns an uninitialized array having a specified shape."""
+    raise NotImplementedError
+
+
+def empty_like(
+    x: Array,
+    /,
+    *,
+    dtype: DTypeLike | None = None,
+    device: Device | None = None,
+) -> Array:
+    """Returns an uninitialized array with the same shape as an input array x."""
+    raise NotImplementedError
+
+
+def eye(
+    n_rows: int,
+    n_cols: int | None = None,
+    /,
+    *,
+    k: int = 0,
+    dtype: DTypeLike | None = None,
+    device: Device | None = None,
+) -> Array:
+    """Returns a two-dimensional array with ones on the kth diagonal and zeros
+    elsewhere.
+    """
+    raise NotImplementedError
+
+
+def from_dlpack(
+    x: object,
+    /,
+    *,
+    device: Device | None = None,
+    copy: bool | None = None,
+) -> Array:
+    """Returns a new array from an object implementing the __dlpack__ protocol."""
+    raise NotImplementedError
+
+
+def full(
+    shape: int | tuple[int, ...],
+    fill_value: bool | complex,
+    *,
+    dtype: DTypeLike | None = None,
+    device: Device | None = None,
+) -> Array:
+    """Returns a new array having a specified shape and filled with fill_value."""
+    raise NotImplementedError
+
+
+def full_like(
+    x: Array,
+    /,
+    fill_value: bool | complex,
+    *,
+    dtype: DTypeLike | None = None,
+    device: Device | None = None,
+) -> Array:
+    """Returns a new array filled with fill_value and having the same shape as
+    an input array x.
+    """
+    raise NotImplementedError
+
+
+def linspace(
+    start: complex,
+    stop: complex,
+    /,
+    num: int,
+    *,
+    dtype: DTypeLike | None = None,
+    device: Device | None = None,
+    endpoint: bool = True,
+) -> Array:
+    """Returns evenly spaced numbers over a specified interval."""
+    raise NotImplementedError
+
+
+def meshgrid(
+    *arrays: Array,
+    indexing: Literal["xy", "ij"] = "xy",
+) -> list[Array]:
+    """Generates coordinate matrices from coordinate vectors."""
+    raise NotImplementedError
+
+
+def ones(
+    shape: int | tuple[int, ...],
+    *,
+    dtype: DTypeLike | None = None,
+    device: Device | None = None,
+) -> Array:
+    """Returns a new array having a specified shape and filled with ones."""
+    raise NotImplementedError
+
+
+def ones_like(
+    x: Array,
+    /,
+    *,
+    dtype: DTypeLike | None = None,
+    device: Device | None = None,
+) -> Array:
+    """Returns a new array filled with ones and having the same shape as an
+    input array x.
+    """
+    raise NotImplementedError
+
+
+def tril(x: Array, /, *, k: int = 0) -> Array:
+    """Returns the lower triangular part of a matrix (or a stack of matrices)."""
+    raise NotImplementedError
+
+
+def triu(x: Array, /, *, k: int = 0) -> Array:
+    """Returns the upper triangular part of a matrix (or a stack of matrices)."""
+    raise NotImplementedError
+
+
+def zeros(
+    shape: int | tuple[int, ...],
+    *,
+    dtype: DTypeLike | None = None,
+    device: Device | None = None,
+) -> Array:
+    """Returns a new array having a specified shape and filled with zeros."""
+    raise NotImplementedError
+
+
+def zeros_like(
+    x: Array,
+    /,
+    *,
+    dtype: DTypeLike | None = None,
+    device: Device | None = None,
+) -> Array:
+    """Returns a new array filled with zeros and having the same shape as an
+    input array x.
+    """
+    raise NotImplementedError
+
+# }}}
+
+
+# {{{ element-wise functions
+
+def abs(x: Array, /) -> Array:
+    """Calculates the absolute value for each element of the input array."""
+    raise NotImplementedError
+
+
+def acos(x: Array, /) -> Array:
+    """Calculates the inverse cosine for each element of the input array."""
+    raise NotImplementedError
+
+
+def acosh(x: Array, /) -> Array:
+    """Calculates the inverse hyperbolic cosine for each element of the input array."""
+    raise NotImplementedError
+
+
+def add(
+    x1: Array | complex,
+    x2: Array | complex,
+    /,
+) -> Array:
+    """Calculates the sum for each element of an array with the respective
+    element of another array.
+    """
+    raise NotImplementedError
+
+
+def asin(x: Array, /) -> Array:
+    """Calculates the inverse sine for each element of the input array."""
+    raise NotImplementedError
+
+
+def asinh(x: Array, /) -> Array:
+    """Calculates the inverse hyperbolic sine for each element of the input array."""
+    raise NotImplementedError
+
+
+def atan(x: Array, /) -> Array:
+    """Calculates the inverse tangent for each element of the input array."""
+    raise NotImplementedError
+
+
+def atan2(x1: Array, x2: Array, /) -> Array:
+    """Calculates the inverse tangent of the quotient x1/x2 for each element."""
+    raise NotImplementedError
+
+
+def atanh(x: Array, /) -> Array:
+    """Calculates the inverse hyperbolic tangent for each element of the input array."""
+    raise NotImplementedError
+
+
+def bitwise_and(x1: Array | int | bool, x2: Array | int | bool, /) -> Array:
+    """Computes the bitwise AND of the underlying bit representation of each element."""
+    raise NotImplementedError
+
+
+def bitwise_invert(x: Array, /) -> Array:
+    """Inverts the bits of each element of the input array."""
+    raise NotImplementedError
+
+
+def bitwise_left_shift(x1: Array, x2: Array, /) -> Array:
+    """Shifts the bits of each element of x1 to the left by x2 bits."""
+    raise NotImplementedError
+
+
+def bitwise_or(x1: Array | int | bool, x2: Array | int | bool, /) -> Array:
+    """Computes the bitwise OR of the underlying bit representation of each element."""
+    raise NotImplementedError
+
+
+def bitwise_right_shift(x1: Array, x2: Array, /) -> Array:
+    """Shifts the bits of each element of x1 to the right by x2 bits."""
+    raise NotImplementedError
+
+
+def bitwise_xor(x1: Array | int | bool, x2: Array | int | bool, /) -> Array:
+    """Computes the bitwise XOR of the underlying bit representation of each element."""
+    raise NotImplementedError
+
+
+def ceil(x: Array, /) -> Array:
+    """Rounds each element of the input array to the smallest integer not less
+    than the element.
+    """
+    raise NotImplementedError
+
+
+def clip(
+    x: Array,
+    /,
+    min: Array | float | None = None,
+    max: Array | float | None = None,
+) -> Array:
+    """Clips the values of an array between a minimum and a maximum value."""
+    raise NotImplementedError
+
+
+def conj(x: Array, /) -> Array:
+    """Computes the conjugate of each element of the input array."""
+    raise NotImplementedError
+
+
+def copysign(x1: Array, x2: Array, /) -> Array:
+    """Composes a floating-point value with the magnitude of x1 and the sign of x2."""
+    raise NotImplementedError
+
+
+def cos(x: Array, /) -> Array:
+    """Calculates the cosine for each element of the input array."""
+    raise NotImplementedError
+
+
+def cosh(x: Array, /) -> Array:
+    """Calculates the hyperbolic cosine for each element of the input array."""
+    raise NotImplementedError
+
+
+def divide(
+    x1: Array | complex,
+    x2: Array | complex,
+    /,
+) -> Array:
+    """Calculates the division of each element of an array with the respective
+    element of another array.
+    """
+    raise NotImplementedError
+
+
+def equal(
+    x1: Array | complex | bool,
+    x2: Array | complex | bool,
+    /,
+) -> Array:
+    """Computes the truth value of x1 == x2 for each element."""
+    raise NotImplementedError
+
+
+def exp(x: Array, /) -> Array:
+    """Calculates the exponential for each element of the input array."""
+    raise NotImplementedError
+
+
+def expm1(x: Array, /) -> Array:
+    """Calculates exp(x) - 1 for each element of the input array."""
+    raise NotImplementedError
+
+
+def floor(x: Array, /) -> Array:
+    """Rounds each element of the input array to the largest integer not greater
+    than the element.
+    """
+    raise NotImplementedError
+
+
+def floor_divide(x1: Array | float, x2: Array | float, /) -> Array:
+    """Calculates the floor division of each element of x1 with the respective
+    element of x2.
+    """
+    raise NotImplementedError
+
+
+def greater(x1: Array | float, x2: Array | float, /) -> Array:
+    """Computes the truth value of x1 > x2 for each element."""
+    raise NotImplementedError
+
+
+def greater_equal(x1: Array | float, x2: Array | float, /) -> Array:
+    """Computes the truth value of x1 >= x2 for each element."""
+    raise NotImplementedError
+
+
+def hypot(x1: Array, x2: Array, /) -> Array:
+    """Computes the square root of the sum of squares of x1 and x2."""
+    raise NotImplementedError
+
+
+def imag(x: Array, /) -> Array:
+    """Returns the imaginary component of each element of the input array."""
+    raise NotImplementedError
+
+
+def isfinite(x: Array, /) -> Array:
+    """Tests each element of the input array for finiteness."""
+    raise NotImplementedError
+
+
+def isinf(x: Array, /) -> Array:
+    """Tests each element of the input array for positive or negative infinity."""
+    raise NotImplementedError
+
+
+def isnan(x: Array, /) -> Array:
+    """Tests each element of the input array for NaN."""
+    raise NotImplementedError
+
+
+def less(x1: Array | float, x2: Array | float, /) -> Array:
+    """Computes the truth value of x1 < x2 for each element."""
+    raise NotImplementedError
+
+
+def less_equal(x1: Array | float, x2: Array | float, /) -> Array:
+    """Computes the truth value of x1 <= x2 for each element."""
+    raise NotImplementedError
+
+
+def log(x: Array, /) -> Array:
+    """Calculates the natural logarithm for each element of the input array."""
+    raise NotImplementedError
+
+
+def log1p(x: Array, /) -> Array:
+    """Calculates log(1 + x) for each element of the input array."""
+    raise NotImplementedError
+
+
+def log2(x: Array, /) -> Array:
+    """Calculates the base-2 logarithm for each element of the input array."""
+    raise NotImplementedError
+
+
+def log10(x: Array, /) -> Array:
+    """Calculates the base-10 logarithm for each element of the input array."""
+    raise NotImplementedError
+
+
+def logaddexp(x1: Array, x2: Array, /) -> Array:
+    """Calculates log(exp(x1) + exp(x2)) for each element."""
+    raise NotImplementedError
+
+
+def logical_and(x1: Array, x2: Array, /) -> Array:
+    """Computes the logical AND of each element of x1 with the respective
+    element of x2.
+    """
+    raise NotImplementedError
+
+
+def logical_not(x: Array, /) -> Array:
+    """Computes the logical NOT of each element of the input array."""
+    raise NotImplementedError
+
+
+def logical_or(x1: Array, x2: Array, /) -> Array:
+    """Computes the logical OR of each element of x1 with the respective element
+    of x2.
+    """
+    raise NotImplementedError
+
+
+def logical_xor(x1: Array, x2: Array, /) -> Array:
+    """Computes the logical XOR of each element of x1 with the respective element
+    of x2.
+    """
+    raise NotImplementedError
+
+
+def maximum(x1: Array, x2: Array, /) -> Array:
+    """Computes the maximum of each element of x1 with the respective element of x2."""
+    raise NotImplementedError
+
+
+def minimum(x1: Array, x2: Array, /) -> Array:
+    """Computes the minimum of each element of x1 with the respective element of x2."""
+    raise NotImplementedError
+
+
+def multiply(
+    x1: Array | complex,
+    x2: Array | complex,
+    /,
+) -> Array:
+    """Calculates the product of each element of an array with the respective
+    element of another array.
+    """
+    raise NotImplementedError
+
+
+def negative(x: Array, /) -> Array:
+    """Computes the numerical negative of each element of the input array."""
+    raise NotImplementedError
+
+
+def nextafter(x1: Array | float, x2: Array | float, /) -> Array:
+    """Returns the next representable floating-point value for each element x1
+    in the direction of x2.
+    """
+    raise NotImplementedError
+
+
+def not_equal(
+    x1: Array | complex | bool,
+    x2: Array | complex | bool,
+    /,
+) -> Array:
+    """Computes the truth value of x1 != x2 for each element."""
+    raise NotImplementedError
+
+
+def positive(x: Array, /) -> Array:
+    """Computes the numerical positive of each element of the input array."""
+    raise NotImplementedError
+
+
+def pow(
+    x1: Array | complex,
+    x2: Array | complex,
+    /,
+) -> Array:
+    """Calculates x1 raised to the power of x2 for each element."""
+    raise NotImplementedError
+
+
+def real(x: Array, /) -> Array:
+    """Returns the real component of each element of the input array."""
+    raise NotImplementedError
+
+
+def reciprocal(x: Array, /) -> Array:
+    """Returns the reciprocal 1/x for each element of the input array."""
+    raise NotImplementedError
+
+
+def remainder(x1: Array | float, x2: Array | float, /) -> Array:
+    """Returns the remainder of division of each element of x1 by the respective
+    element of x2.
+    """
+    raise NotImplementedError
+
+
+def round(x: Array, /) -> Array:
+    """Rounds each element of the input array to the nearest integer-valued number."""
+    raise NotImplementedError
+
+
+def sign(x: Array, /) -> Array:
+    """Returns an indication of the sign of each element of the input array."""
+    raise NotImplementedError
+
+
+def signbit(x: Array, /) -> Array:
+    """Determines whether the sign bit of each element is set (i.e. negative)."""
+    raise NotImplementedError
+
+
+def sin(x: Array, /) -> Array:
+    """Calculates the sine for each element of the input array."""
+    raise NotImplementedError
+
+
+def sinh(x: Array, /) -> Array:
+    """Calculates the hyperbolic sine for each element of the input array."""
+    raise NotImplementedError
+
+
+def square(x: Array, /) -> Array:
+    """Squares each element of the input array."""
+    raise NotImplementedError
+
+
+def sqrt(x: Array, /) -> Array:
+    """Calculates the square root for each element of the input array."""
+    raise NotImplementedError
+
+
+def subtract(
+    x1: Array | complex,
+    x2: Array | complex,
+    /,
+) -> Array:
+    """Calculates the difference between each element of an array and the
+    respective element of another array.
+    """
+    raise NotImplementedError
+
+
+def tan(x: Array, /) -> Array:
+    """Calculates the tangent for each element of the input array."""
+    raise NotImplementedError
+
+
+def tanh(x: Array, /) -> Array:
+    """Calculates the hyperbolic tangent for each element of the input array."""
+    raise NotImplementedError
+
+
+def trunc(x: Array, /) -> Array:
+    """Rounds each element of the input array to the nearest integer towards zero."""
+    raise NotImplementedError
+
+# }}}
+
+
+# {{{ indexing functions
+
+def take(x: Array, indices: Array, /, *, axis: int | None = None) -> Array:
+    """Returns elements of an array along an axis."""
+    raise NotImplementedError
+
+
+def take_along_axis(x: Array, indices: Array, /, *, axis: int = -1) -> Array:
+    """Returns elements from an array at the one-dimensional indices specified
+    by indices along axis.
+    """
+    raise NotImplementedError
+
+# }}}
+
+
+# {{{ linear algebra functions (top-level)
+
+def matmul(x1: Array, x2: Array, /) -> Array:
+    """Computes the matrix product."""
+    raise NotImplementedError
+
+
+def matrix_transpose(x: Array, /) -> Array:
+    """Transposes a matrix (or a stack of matrices) x."""
+    raise NotImplementedError
+
+
+def tensordot(
+    x1: Array,
+    x2: Array,
+    /,
+    *,
+    axes: int | tuple[Sequence[int], Sequence[int]] = 2,
+) -> Array:
+    """Computes the tensor dot product of two arrays."""
+    raise NotImplementedError
+
+
+def vecdot(x1: Array, x2: Array, /, *, axis: int = -1) -> Array:
+    """Computes the vector dot product of two arrays along a specified axis."""
+    raise NotImplementedError
+
+# }}}
+
+
+# {{{ manipulation functions
+
+def broadcast_arrays(*arrays: Array) -> tuple[Array, ...]:
+    """Broadcasts one or more arrays against one another."""
+    raise NotImplementedError
+
+
+def broadcast_shapes(*shapes: tuple[int | None, ...]) -> tuple[int | None, ...]:
+    """Broadcasts one or more shapes against one another."""
+    raise NotImplementedError
+
+
+def broadcast_to(x: Array, /, shape: tuple[int, ...]) -> Array:
+    """Broadcasts an array to a specified shape."""
+    raise NotImplementedError
+
+
+def concat(
+    arrays: Sequence[Array] | tuple[Array, ...],
+    /,
+    *,
+    axis: int | None = 0,
+) -> Array:
+    """Joins a sequence of arrays along an existing axis."""
+    raise NotImplementedError
+
+
+def expand_dims(x: Array, /, *, axis: int) -> Array:
+    """Expands the shape of an array by inserting a new axis of size one."""
+    raise NotImplementedError
+
+
+def flip(x: Array, /, *, axis: int | tuple[int, ...] | None = None) -> Array:
+    """Reverses the order of elements in an array along the given axis."""
+    raise NotImplementedError
+
+
+def moveaxis(
+    x: Array,
+    source: int | tuple[int, ...],
+    destination: int | tuple[int, ...],
+    /,
+) -> Array:
+    """Moves array axes to new positions, while leaving other axes in their
+    original positions.
+    """
+    raise NotImplementedError
+
+
+def permute_dims(x: Array, /, axes: tuple[int, ...]) -> Array:
+    """Permutes the dimensions of an array."""
+    raise NotImplementedError
+
+
+def repeat(
+    x: Array,
+    repeats: int | Array,
+    /,
+    *,
+    axis: int | None = None,
+) -> Array:
+    """Repeats each element of an array a specified number of times on a
+    per-element basis.
+    """
+    raise NotImplementedError
+
+
+def reshape(
+    x: Array,
+    /,
+    shape: tuple[int, ...],
+    *,
+    copy: bool | None = None,
+) -> Array:
+    """Gives a new shape to an array without changing its data."""
+    raise NotImplementedError
+
+
+def roll(
+    x: Array,
+    /,
+    shift: int | tuple[int, ...],
+    *,
+    axis: int | tuple[int, ...] | None = None,
+) -> Array:
+    """Rolls array elements along a specified axis."""
+    raise NotImplementedError
+
+
+def squeeze(x: Array, /, axis: int | tuple[int, ...]) -> Array:
+    """Removes singleton dimensions from an array."""
+    raise NotImplementedError
+
+
+def stack(
+    arrays: Sequence[Array] | tuple[Array, ...],
+    /,
+    *,
+    axis: int = 0,
+) -> Array:
+    """Joins a sequence of arrays along a new axis."""
+    raise NotImplementedError
+
+
+def tile(x: Array, repetitions: tuple[int, ...], /) -> Array:
+    """Constructs an array by tiling an input array."""
+    raise NotImplementedError
+
+
+def unstack(x: Array, /, *, axis: int = 0) -> tuple[Array, ...]:
+    """Splits an array into a sequence of arrays along the given axis."""
+    raise NotImplementedError
+
+# }}}
+
+
+# {{{ searching functions
+
+def argmax(
+    x: Array,
+    /,
+    *,
+    axis: int | None = None,
+    keepdims: bool = False,
+) -> Array:
+    """Returns the indices of the maximum values along a specified axis."""
+    raise NotImplementedError
+
+
+def argmin(
+    x: Array,
+    /,
+    *,
+    axis: int | None = None,
+    keepdims: bool = False,
+) -> Array:
+    """Returns the indices of the minimum values along a specified axis."""
+    raise NotImplementedError
+
+
+def count_nonzero(
+    x: Array,
+    /,
+    *,
+    axis: int | tuple[int, ...] | None = None,
+    keepdims: bool = False,
+) -> Array:
+    """Counts the number of array elements which are non-zero."""
+    raise NotImplementedError
+
+
+def nonzero(x: Array, /) -> tuple[Array, ...]:
+    """Returns the indices of the array elements which are non-zero."""
+    raise NotImplementedError
+
+
+def searchsorted(
+    x1: Array,
+    x2: Array | float,
+    /,
+    *,
+    side: Literal["left", "right"] = "left",
+    sorter: Array | None = None,
+) -> Array:
+    """Finds indices into x1 such that order of x1 would be preserved if inserted."""
+    raise NotImplementedError
+
+
+def where(condition: Array, x1: Array, x2: Array, /) -> Array:
+    """Returns elements chosen from x1 or x2 depending on condition."""
+    raise NotImplementedError
+
+# }}}
+
+
+# {{{ set functions
+
+def isin(
+    x1: Array | int,
+    x2: Array | int,
+    /,
+    *,
+    invert: bool = False,
+) -> Array:
+    """Tests for each element in x1 whether the element is in x2."""
+    raise NotImplementedError
+
+
+def unique_all(x: Array, /) -> UniqueAllResult:
+    """Returns the unique elements, indices, inverse indices, and counts of x."""
+    raise NotImplementedError
+
+
+def unique_counts(x: Array, /) -> UniqueCountsResult:
+    """Returns the unique elements and counts of x."""
+    raise NotImplementedError
+
+
+def unique_inverse(x: Array, /) -> UniqueInverseResult:
+    """Returns the unique elements and inverse indices of x."""
+    raise NotImplementedError
+
+
+def unique_values(x: Array, /) -> Array:
+    """Returns the unique elements of an input array x."""
+    raise NotImplementedError
+
+# }}}
+
+
+# {{{ sorting functions
+
+def argsort(
+    x: Array,
+    /,
+    *,
+    axis: int = -1,
+    descending: bool = False,
+    stable: bool = True,
+) -> Array:
+    """Returns the indices that sort an array x along a specified axis."""
+    raise NotImplementedError
+
+
+def sort(
+    x: Array,
+    /,
+    *,
+    axis: int = -1,
+    descending: bool = False,
+    stable: bool = True,
+) -> Array:
+    """Returns a sorted copy of an input array x."""
+    raise NotImplementedError
+
+# }}}
+
+
+# {{{ statistical functions
+
+def cumulative_prod(
+    x: Array,
+    /,
+    *,
+    axis: int | None = None,
+    dtype: DTypeLike | None = None,
+    include_initial: bool = False,
+) -> Array:
+    """Calculates the cumulative product of elements in the input array x."""
+    raise NotImplementedError
+
+
+def cumulative_sum(
+    x: Array,
+    /,
+    *,
+    axis: int | None = None,
+    dtype: DTypeLike | None = None,
+    include_initial: bool = False,
+) -> Array:
+    """Calculates the cumulative sum of elements in the input array x."""
+    raise NotImplementedError
+
+
+def max(
+    x: Array,
+    /,
+    *,
+    axis: int | tuple[int, ...] | None = None,
+    keepdims: bool = False,
+) -> Array:
+    """Calculates the maximum value along a specified axis."""
+    raise NotImplementedError
+
+
+def mean(
+    x: Array,
+    /,
+    *,
+    axis: int | tuple[int, ...] | None = None,
+    keepdims: bool = False,
+) -> Array:
+    """Calculates the arithmetic mean along a specified axis."""
+    raise NotImplementedError
+
+
+def min(
+    x: Array,
+    /,
+    *,
+    axis: int | tuple[int, ...] | None = None,
+    keepdims: bool = False,
+) -> Array:
+    """Calculates the minimum value along a specified axis."""
+    raise NotImplementedError
+
+
+def prod(
+    x: Array,
+    /,
+    *,
+    axis: int | tuple[int, ...] | None = None,
+    dtype: DTypeLike | None = None,
+    keepdims: bool = False,
+) -> Array:
+    """Calculates the product of array elements over a given axis."""
+    raise NotImplementedError
+
+
+def std(
+    x: Array,
+    /,
+    *,
+    axis: int | tuple[int, ...] | None = None,
+    correction: float = 0.0,
+    keepdims: bool = False,
+) -> Array:
+    """Calculates the standard deviation along a specified axis."""
+    raise NotImplementedError
+
+
+def sum(
+    x: Array,
+    /,
+    *,
+    axis: int | tuple[int, ...] | None = None,
+    dtype: DTypeLike | None = None,
+    keepdims: bool = False,
+) -> Array:
+    """Calculates the sum of array elements over a given axis."""
+    raise NotImplementedError
+
+
+def var(
+    x: Array,
+    /,
+    *,
+    axis: int | tuple[int, ...] | None = None,
+    correction: float = 0.0,
+    keepdims: bool = False,
+) -> Array:
+    """Calculates the variance along a specified axis."""
+    raise NotImplementedError
+
+# }}}
+
+
+# {{{ utility functions
+
+def all(
+    x: Array,
+    /,
+    *,
+    axis: int | tuple[int, ...] | None = None,
+    keepdims: bool = False,
+) -> Array:
+    """Tests whether all input array elements evaluate to True along a specified
+    axis.
+    """
+    raise NotImplementedError
+
+
+def any(
+    x: Array,
+    /,
+    *,
+    axis: int | tuple[int, ...] | None = None,
+    keepdims: bool = False,
+) -> Array:
+    """Tests whether any input array element evaluates to True along a specified
+    axis.
+    """
+    raise NotImplementedError
+
+
+def diff(
+    x: Array,
+    /,
+    *,
+    axis: int = -1,
+    n: int = 1,
+    prepend: Array | None = None,
+    append: Array | None = None,
+) -> Array:
+    """Calculates the n-th discrete forward difference along a specified axis."""
+    raise NotImplementedError
+
+# }}}
+
+
+# {{{ inspection functions
+
+class _ArrayNamespaceInfo:
+    """Array API namespace inspection utilities."""
+
+    def capabilities(self) -> Capabilities:
+        raise NotImplementedError
+
+    def default_device(self) -> Device:
+        raise NotImplementedError
+
+    def default_dtypes(
+        self,
+        *,
+        device: Device | None = None,
+    ) -> DefaultDataTypes:
+        raise NotImplementedError
+
+    def devices(self) -> list[Device]:
+        raise NotImplementedError
+
+    def dtypes(
+        self,
+        *,
+        device: Device | None = None,
+        kind: str | tuple[str, ...] | None = None,
+    ) -> DataTypes:
+        raise NotImplementedError
+
+
+def __array_namespace_info__() -> Info:  # ruff: ignore[dunder-function-name]
+    """Returns a namespace with Array API namespace inspection utilities."""
+    return _ArrayNamespaceInfo()
+
+
+def capabilities() -> Capabilities:
+    """Returns a dictionary of array library capabilities."""
+    return __array_namespace_info__().capabilities()
+
+
+def default_device() -> Device:
+    """Returns the default device."""
+    return __array_namespace_info__().default_device()
+
+
+def default_dtypes(*, device: Device | None = None) -> DefaultDataTypes:
+    """Returns the default data types for the given device."""
+    return __array_namespace_info__().default_dtypes(device=device)
+
+
+def devices() -> list[Device]:
+    """Returns a list of supported devices."""
+    return __array_namespace_info__().devices()
+
+
+def dtypes(
+    *,
+    device: Device | None = None,
+    kind: str | tuple[str, ...] | None = None,
+) -> DataTypes:
+    """Returns the supported data types."""
+    return __array_namespace_info__().dtypes(device=device, kind=kind)
+
+# }}}
+
+
+# {{{ linalg extension
+
+class linalg:  # ruff: ignore[invalid-class-name]
+    """Linear algebra extension for the Array API standard."""
+
+    @staticmethod
+    def cholesky(x: Array, /, *, upper: bool = False) -> Array:
+        """Returns the lower (upper) Cholesky decomposition of a matrix x."""
+        raise NotImplementedError
+
+    @staticmethod
+    def cross(x1: Array, x2: Array, /, *, axis: int = -1) -> Array:
+        """Computes the cross product of 3-element vectors."""
+        raise NotImplementedError
+
+    @staticmethod
+    def det(x: Array, /) -> Array:
+        """Returns the determinant of a square matrix (or stack of square
+        matrices) x.
+        """
+        raise NotImplementedError
+
+    @staticmethod
+    def diagonal(x: Array, /, *, offset: int = 0) -> Array:
+        """Returns the specified diagonals of a matrix (or a stack of matrices) x."""
+        raise NotImplementedError
+
+    @staticmethod
+    def eig(x: Array, /) -> EigResult:
+        """Returns eigenvalues and eigenvectors of a matrix x."""
+        raise NotImplementedError
+
+    @staticmethod
+    def eigh(x: Array, /) -> EighResult:
+        """Returns eigenvalues and eigenvectors of a complex Hermitian or real
+        symmetric matrix x.
+        """
+        raise NotImplementedError
+
+    @staticmethod
+    def eigvals(x: Array, /) -> Array:
+        """Returns eigenvalues of a matrix x."""
+        raise NotImplementedError
+
+    @staticmethod
+    def eigvalsh(x: Array, /) -> Array:
+        """Returns eigenvalues of a complex Hermitian or real symmetric matrix x."""
+        raise NotImplementedError
+
+    @staticmethod
+    def inv(x: Array, /) -> Array:
+        """Returns the multiplicative inverse of a square matrix x."""
+        raise NotImplementedError
+
+    @staticmethod
+    def matmul(x1: Array, x2: Array, /) -> Array:
+        """Computes the matrix product."""
+        raise NotImplementedError
+
+    @staticmethod
+    def matrix_norm(
+        x: Array,
+        /,
+        *,
+        keepdims: bool = False,
+        ord: float | Literal["fro", "nuc"] | None = "fro",
+    ) -> Array:
+        """Computes the matrix norm of a matrix (or a stack of matrices) x."""
+        raise NotImplementedError
+
+    @staticmethod
+    def matrix_power(x: Array, n: int, /) -> Array:
+        """Raises a square matrix (or a stack of square matrices) to the integer
+        power n.
+        """
+        raise NotImplementedError
+
+    @staticmethod
+    def matrix_rank(
+        x: Array,
+        /,
+        *,
+        atol: float | Array | None = None,
+        rtol: float | Array | None = None,
+    ) -> Array:
+        """Returns the matrix rank of a matrix (or a stack of matrices) x."""
+        raise NotImplementedError
+
+    @staticmethod
+    def matrix_transpose(x: Array, /) -> Array:
+        """Transposes a matrix (or a stack of matrices) x."""
+        raise NotImplementedError
+
+    @staticmethod
+    def outer(x1: Array, x2: Array, /) -> Array:
+        """Returns the outer product of two vectors x1 and x2."""
+        raise NotImplementedError
+
+    @staticmethod
+    def pinv(
+        x: Array,
+        /,
+        *,
+        atol: float | Array | None = None,
+        rtol: float | Array | None = None,
+    ) -> Array:
+        """Returns the Moore-Penrose pseudo-inverse of a matrix x."""
+        raise NotImplementedError
+
+    @staticmethod
+    def qr(
+        x: Array,
+        /,
+        *,
+        mode: Literal["reduced", "complete"] = "reduced",
+    ) -> QRResult:
+        """Computes the QR decomposition of a matrix (or a stack of matrices) x."""
+        raise NotImplementedError
+
+    @staticmethod
+    def slogdet(x: Array, /) -> SlogdetResult:
+        """Computes the sign and natural logarithm of the determinant of a square
+        matrix x.
+        """
+        raise NotImplementedError
+
+    @staticmethod
+    def solve(x1: Array, x2: Array, /) -> Array:
+        """Solves a system of linear scalar equations."""
+        raise NotImplementedError
+
+    @staticmethod
+    def svd(
+        x: Array,
+        /,
+        *,
+        full_matrices: bool = True,
+    ) -> SVDResult:
+        """Computes the singular value decomposition (SVD) of a matrix
+        (or a stack of matrices) x.
+        """
+        raise NotImplementedError
+
+    @staticmethod
+    def svdvals(x: Array, /) -> Array:
+        """Returns the singular values of a matrix (or a stack of matrices) x."""
+        raise NotImplementedError
+
+    @staticmethod
+    def tensordot(
+        x1: Array,
+        x2: Array,
+        /,
+        *,
+        axes: int | tuple[Sequence[int], Sequence[int]] = 2,
+    ) -> Array:
+        """Computes the tensor dot product of two arrays."""
+        raise NotImplementedError
+
+    @staticmethod
+    def trace(
+        x: Array,
+        /,
+        *,
+        offset: int = 0,
+        dtype: DTypeLike | None = None,
+    ) -> Array:
+        """Returns the sum along the specified diagonals of a matrix
+        (or a stack of matrices) x.
+        """
+        raise NotImplementedError
+
+    @staticmethod
+    def vecdot(x1: Array, x2: Array, /, *, axis: int = -1) -> Array:
+        """Computes the vector dot product of two arrays along a specified axis."""
+        raise NotImplementedError
+
+    @staticmethod
+    def vector_norm(
+        x: Array,
+        /,
+        *,
+        axis: int | tuple[int, ...] | None = None,
+        keepdims: bool = False,
+        ord: float = 2,
+    ) -> Array:
+        """Computes the vector norm of a vector (or a stack of vectors) x."""
+        raise NotImplementedError
+
+
+sys.modules[__name__ + ".linalg"] = linalg  # type: ignore[assignment]
+
+# }}}
+
+
+# {{{ fft extension
+
+class fft:  # ruff: ignore[invalid-class-name]
+    """Fourier transform extension for the Array API standard."""
+
+    @staticmethod
+    def fft(
+        x: Array,
+        /,
+        *,
+        n: int | None = None,
+        axis: int = -1,
+        norm: Literal["backward", "ortho", "forward"] = "backward",
+    ) -> Array:
+        """Computes the one-dimensional discrete Fourier transform."""
+        raise NotImplementedError
+
+    @staticmethod
+    def ifft(
+        x: Array,
+        /,
+        *,
+        n: int | None = None,
+        axis: int = -1,
+        norm: Literal["backward", "ortho", "forward"] = "backward",
+    ) -> Array:
+        """Computes the one-dimensional inverse discrete Fourier transform."""
+        raise NotImplementedError
+
+    @staticmethod
+    def fftn(
+        x: Array,
+        /,
+        *,
+        s: Sequence[int] | None = None,
+        axes: Sequence[int] | None = None,
+        norm: Literal["backward", "ortho", "forward"] = "backward",
+    ) -> Array:
+        """Computes the n-dimensional discrete Fourier transform."""
+        raise NotImplementedError
+
+    @staticmethod
+    def ifftn(
+        x: Array,
+        /,
+        *,
+        s: Sequence[int] | None = None,
+        axes: Sequence[int] | None = None,
+        norm: Literal["backward", "ortho", "forward"] = "backward",
+    ) -> Array:
+        """Computes the n-dimensional inverse discrete Fourier transform."""
+        raise NotImplementedError
+
+    @staticmethod
+    def rfft(
+        x: Array,
+        /,
+        *,
+        n: int | None = None,
+        axis: int = -1,
+        norm: Literal["backward", "ortho", "forward"] = "backward",
+    ) -> Array:
+        """Computes the one-dimensional discrete Fourier transform for real input."""
+        raise NotImplementedError
+
+    @staticmethod
+    def irfft(
+        x: Array,
+        /,
+        *,
+        n: int | None = None,
+        axis: int = -1,
+        norm: Literal["backward", "ortho", "forward"] = "backward",
+    ) -> Array:
+        """Computes the one-dimensional inverse discrete Fourier transform for
+        real input.
+        """
+        raise NotImplementedError
+
+    @staticmethod
+    def rfftn(
+        x: Array,
+        /,
+        *,
+        s: Sequence[int] | None = None,
+        axes: Sequence[int] | None = None,
+        norm: Literal["backward", "ortho", "forward"] = "backward",
+    ) -> Array:
+        """Computes the n-dimensional discrete Fourier transform for real input."""
+        raise NotImplementedError
+
+    @staticmethod
+    def irfftn(
+        x: Array,
+        /,
+        *,
+        s: Sequence[int] | None = None,
+        axes: Sequence[int] | None = None,
+        norm: Literal["backward", "ortho", "forward"] = "backward",
+    ) -> Array:
+        """Computes the n-dimensional inverse discrete Fourier transform for real
+        input.
+        """
+        raise NotImplementedError
+
+    @staticmethod
+    def hfft(
+        x: Array,
+        /,
+        *,
+        n: int | None = None,
+        axis: int = -1,
+        norm: Literal["backward", "ortho", "forward"] = "backward",
+    ) -> Array:
+        """Computes the one-dimensional FFT of a signal with Hermitian symmetry."""
+        raise NotImplementedError
+
+    @staticmethod
+    def ihfft(
+        x: Array,
+        /,
+        *,
+        n: int | None = None,
+        axis: int = -1,
+        norm: Literal["backward", "ortho", "forward"] = "backward",
+    ) -> Array:
+        """Computes the one-dimensional inverse FFT of a signal with Hermitian
+        symmetry.
+        """
+        raise NotImplementedError
+
+    @staticmethod
+    def fftfreq(
+        n: int,
+        /,
+        *,
+        d: float = 1.0,
+        dtype: DTypeLike | None = None,
+        device: Device | None = None,
+    ) -> Array:
+        """Returns the discrete Fourier transform sample frequencies."""
+        raise NotImplementedError
+
+    @staticmethod
+    def rfftfreq(
+        n: int,
+        /,
+        *,
+        d: float = 1.0,
+        dtype: DTypeLike | None = None,
+        device: Device | None = None,
+    ) -> Array:
+        """Returns the discrete Fourier transform sample frequencies for real input."""
+        raise NotImplementedError
+
+    @staticmethod
+    def fftshift(
+        x: Array,
+        /,
+        *,
+        axes: int | Sequence[int] | None = None,
+    ) -> Array:
+        """Shifts zero-frequency component to center of spectrum."""
+        raise NotImplementedError
+
+    @staticmethod
+    def ifftshift(
+        x: Array,
+        /,
+        *,
+        axes: int | Sequence[int] | None = None,
+    ) -> Array:
+        """Inverse of fftshift."""
+        raise NotImplementedError
+
+
+sys.modules[__name__ + ".fft"] = fft  # type: ignore[assignment]
+
+# }}}
+
+
+__all__ = [  # ruff: ignore[unsorted-dunder-all]
+    # constants
+    "e",
+    "inf",
+    "nan",
+    "newaxis",
+    "pi",
+    # data types
+    "bool",
+    "int8",
+    "int16",
+    "int32",
+    "int64",
+    "uint8",
+    "uint16",
+    "uint32",
+    "uint64",
+    "float32",
+    "float64",
+    "complex64",
+    "complex128",
+    # data type functions
+    "astype",
+    "can_cast",
+    "finfo",
+    "iinfo",
+    "isdtype",
+    "result_type",
+    # data type objects / results
+    "finfo_object",
+    "iinfo_object",
+    # creation functions
+    "arange",
+    "asarray",
+    "empty",
+    "empty_like",
+    "eye",
+    "from_dlpack",
+    "full",
+    "full_like",
+    "linspace",
+    "meshgrid",
+    "ones",
+    "ones_like",
+    "tril",
+    "triu",
+    "zeros",
+    "zeros_like",
+    # element-wise functions
+    "abs",
+    "acos",
+    "acosh",
+    "add",
+    "asin",
+    "asinh",
+    "atan",
+    "atan2",
+    "atanh",
+    "bitwise_and",
+    "bitwise_invert",
+    "bitwise_left_shift",
+    "bitwise_or",
+    "bitwise_right_shift",
+    "bitwise_xor",
+    "ceil",
+    "clip",
+    "conj",
+    "copysign",
+    "cos",
+    "cosh",
+    "divide",
+    "equal",
+    "exp",
+    "expm1",
+    "floor",
+    "floor_divide",
+    "greater",
+    "greater_equal",
+    "hypot",
+    "imag",
+    "isfinite",
+    "isinf",
+    "isnan",
+    "less",
+    "less_equal",
+    "log",
+    "log1p",
+    "log2",
+    "log10",
+    "logaddexp",
+    "logical_and",
+    "logical_not",
+    "logical_or",
+    "logical_xor",
+    "maximum",
+    "minimum",
+    "multiply",
+    "negative",
+    "nextafter",
+    "not_equal",
+    "positive",
+    "pow",
+    "real",
+    "reciprocal",
+    "remainder",
+    "round",
+    "sign",
+    "signbit",
+    "sin",
+    "sinh",
+    "square",
+    "sqrt",
+    "subtract",
+    "tan",
+    "tanh",
+    "trunc",
+    # indexing functions
+    "take",
+    "take_along_axis",
+    # linear algebra functions (top-level)
+    "matmul",
+    "matrix_transpose",
+    "tensordot",
+    "vecdot",
+    # manipulation functions
+    "broadcast_arrays",
+    "broadcast_shapes",
+    "broadcast_to",
+    "concat",
+    "expand_dims",
+    "flip",
+    "moveaxis",
+    "permute_dims",
+    "repeat",
+    "reshape",
+    "roll",
+    "squeeze",
+    "stack",
+    "tile",
+    "unstack",
+    # searching functions
+    "argmax",
+    "argmin",
+    "count_nonzero",
+    "nonzero",
+    "searchsorted",
+    "where",
+    # set functions
+    "isin",
+    "unique_all",
+    "unique_counts",
+    "unique_inverse",
+    "unique_values",
+    "UniqueAllResult",
+    "UniqueCountsResult",
+    "UniqueInverseResult",
+    # sorting functions
+    "argsort",
+    "sort",
+    # statistical functions
+    "cumulative_prod",
+    "cumulative_sum",
+    "max",
+    "mean",
+    "min",
+    "prod",
+    "std",
+    "sum",
+    "var",
+    # utility functions
+    "all",
+    "any",
+    "diff",
+    # inspection & version
+    "__array_api_version__",
+    "__array_namespace_info__",
+    "capabilities",
+    "default_device",
+    "default_dtypes",
+    "devices",
+    "dtypes",
+    "Info",
+    # extensions & results
+    "linalg",
+    "fft",
+    "EighResult",
+    "EigResult",
+    "QRResult",
+    "SlogdetResult",
+    "SVDResult",
+]
