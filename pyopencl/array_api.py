@@ -42,19 +42,18 @@ from typing import (
 import numpy as np
 from typing_extensions import Buffer as SupportsBufferProtocol
 
+import pyopencl as cl
+import pyopencl.array as cla
+
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from numpy.typing import DTypeLike
 
-    import pyopencl as cl
-    import pyopencl.array as cl_array
-
-
 # {{{ types
 
-Array: TypeAlias = "cl_array.Array"
+Array: TypeAlias = "cla.Array"
 Device: TypeAlias = "cl.Device | cl.CommandQueue | str | None"
 
 _T_co = TypeVar("_T_co", covariant=True)
@@ -160,6 +159,99 @@ class SVDResult(NamedTuple):
     U: Array
     S: Array
     Vh: Array
+
+# }}}
+
+
+# {{{ helpers
+
+_ARRAY_API_DEVICE_QUEUES: dict[cl.Device, cl.CommandQueue] = {}
+_ARRAY_API_DEFAULT_QUEUE: cl.CommandQueue | None = None
+
+
+def _get_default_queue() -> cl.CommandQueue:
+    global _ARRAY_API_DEFAULT_QUEUE
+
+    if _ARRAY_API_DEFAULT_QUEUE is None:
+        ctx = cl.create_some_context(interactive=False)
+        _ARRAY_API_DEFAULT_QUEUE = cl.CommandQueue(ctx)
+        _ARRAY_API_DEVICE_QUEUES[_ARRAY_API_DEFAULT_QUEUE.device] = \
+            _ARRAY_API_DEFAULT_QUEUE
+
+    return _ARRAY_API_DEFAULT_QUEUE
+
+
+def _get_queue_for_device(dev: cl.Device) -> cl.CommandQueue:
+    if dev not in _ARRAY_API_DEVICE_QUEUES:
+        ctx = cl.Context([dev])
+        _ARRAY_API_DEVICE_QUEUES[dev] = cl.CommandQueue(ctx)
+
+    return _ARRAY_API_DEVICE_QUEUES[dev]
+
+
+def set_device_queue(dev: cl.Device, queue: cl.CommandQueue) -> None:
+    _ARRAY_API_DEVICE_QUEUES[dev] = queue
+
+
+def _get_device_from_str(identifier: str) -> cl.Device:
+    from pyopencl.tools import _find_cl_obj
+
+    if ":" in identifier:
+        platname, devname = identifier.split(":", 1)
+        platform = _find_cl_obj(cl.get_platforms(), platname)
+        return _find_cl_obj(platform.get_devices(), devname)
+    else:
+        return _find_cl_obj([
+            d for platform in cl.get_platforms() for d in platform.get_devices()
+        ], identifier)
+
+
+def _get_queue(obj: Any, device: Device | None = None) -> cl.CommandQueue:
+    if device is None:
+        if isinstance(obj, cla.Array):
+            queue = obj.queue
+        else:
+            queue = _get_default_queue()
+    elif isinstance(device, cl.Device):
+        queue = _get_queue_for_device(device)
+    elif isinstance(device, cl.CommandQueue):
+        queue = device
+    elif isinstance(device, str):
+        queue = _get_queue_for_device(_get_device_from_str(device))
+    else:
+        raise TypeError(f"unrecognized device type: {device!r}")
+
+    return queue
+
+
+def _device_supports_fp64(dev: cl.Device) -> bool:
+    return ("cl_khr_fp64" in dev.extensions) or (dev.double_fp_config > 0)
+
+
+def _infer_dtype_from(obj: Any, device: cl.Device) -> np.dtype[Any]:
+    if isinstance(obj, cla.Array):
+        return obj.dtype
+
+    if hasattr(obj, "dtype"):
+        return obj.dtype
+
+    # get dtype from numpy
+    arr = np.asarray(obj)
+    kind = arr.dtype.kind
+
+    # Map to standard default dtypes for the device
+    has_fp64 = _device_supports_fp64(device)
+
+    if kind == "b":
+        return np.dtype(np.bool_)
+    elif kind in ("i", "u"):
+        return np.dtype(np.int64)
+    elif kind == "c":
+        return np.dtype(np.complex128 if has_fp64 else np.complex64)
+    elif kind == "f":
+        return np.dtype(np.float64 if has_fp64 else np.float32)
+    else:
+        return arr.dtype
 
 # }}}
 
@@ -278,8 +370,44 @@ def asarray(
     device: Device | None = None,
     copy: bool | None = None,
 ) -> Array:
-    """Converts the input to an array."""
-    raise NotImplementedError
+    """Converts the input to a :class:`~pyopencl.array.Array`."""
+    queue = _get_queue(obj, device)
+    if dtype is None:
+        dtype = _infer_dtype_from(obj, queue.device)
+    else:
+        dtype = np.dtype(dtype)
+
+    if isinstance(obj, cla.Array):
+        is_same_dtype = dtype == obj.dtype
+        is_same_device = obj.queue is not None and queue.device == obj.queue.device
+
+        if copy is False:
+            if not is_same_device:
+                raise ValueError(
+                    "moving arrays across devices requires copy=True"
+                )
+
+            if not is_same_dtype:
+                raise ValueError(
+                    f"casting from {obj.dtype} to {dtype} requires copy=True"
+                )
+
+            return obj
+
+        if is_same_dtype and is_same_device:
+            return obj.copy() if copy is True else obj
+
+        if not is_same_device:
+            ary = obj.get()
+            return cla.to_device(queue, ary.astype(dtype))
+
+        return obj.astype(dtype)
+    else:
+        if copy is False:
+            raise ValueError("moving host data to device requires copy=True")
+
+        ary = np.asarray(obj, dtype=dtype, copy=copy)
+        return cla.to_device(queue, ary)
 
 
 def empty(
@@ -1272,20 +1400,32 @@ class _ArrayNamespaceInfo:
     """Array API namespace inspection utilities."""
 
     def capabilities(self) -> Capabilities:
-        raise NotImplementedError
+        return {
+            "boolean indexing": False,
+            "data-dependent shapes": False,
+            "max dimensions": None,
+        }
 
     def default_device(self) -> Device:
-        raise NotImplementedError
+        return _get_default_queue().device
 
     def default_dtypes(
         self,
         *,
         device: Device | None = None,
     ) -> DefaultDataTypes:
-        raise NotImplementedError
+        queue = _get_queue(None, device)
+        has_fp64 = _device_supports_fp64(queue.device)
 
-    def devices(self) -> list[Device]:
-        raise NotImplementedError
+        return {
+            "real floating": np.dtype(np.float64 if has_fp64 else np.float32),
+            "complex floating": np.dtype(np.complex128 if has_fp64 else np.complex64),
+            "integral": np.dtype(np.int64),
+            "indexing": np.dtype(np.int64),
+        }
+
+    def devices(self) -> tuple[cl.Device, ...]:
+        return tuple(d for p in cl.get_platforms() for d in p.get_devices())
 
     def dtypes(
         self,
@@ -1293,7 +1433,63 @@ class _ArrayNamespaceInfo:
         device: Device | None = None,
         kind: str | tuple[str, ...] | None = None,
     ) -> DataTypes:
-        raise NotImplementedError
+        queue = _get_queue(None, device)
+        has_fp64 = _device_supports_fp64(queue.device)
+
+        all_categories = {
+            "bool": {
+                "bool": np.dtype(np.bool_),
+            },
+            "signed integer": {
+                "int8": np.dtype(np.int8),
+                "int16": np.dtype(np.int16),
+                "int32": np.dtype(np.int32),
+                "int64": np.dtype(np.int64),
+            },
+            "unsigned integer": {
+                "uint8": np.dtype(np.uint8),
+                "uint16": np.dtype(np.uint16),
+                "uint32": np.dtype(np.uint32),
+                "uint64": np.dtype(np.uint64),
+            },
+            "real floating": {
+                "float32": np.dtype(np.float32),
+                **({"float64": np.dtype(np.float64)} if has_fp64 else {}),
+            },
+            "complex floating": {
+                "complex64": np.dtype(np.complex64),
+                **({"complex128": np.dtype(np.complex128)} if has_fp64 else {}),
+            },
+        }
+
+        all_categories["integral"] = {
+            **all_categories["signed integer"],
+            **all_categories["unsigned integer"],
+        }
+        all_categories["numeric"] = {
+            **all_categories["integral"],
+            **all_categories["real floating"],
+            **all_categories["complex floating"],
+        }
+
+        if kind is None:
+            return {**all_categories["bool"], **all_categories["numeric"]}
+
+        if isinstance(kind, str):
+            kinds = (kind,)
+        elif isinstance(kind, tuple):
+            kinds = kind
+        else:
+            raise ValueError(f"invalid kind: {kind!r} (expected a string tuple)")
+
+        result = {}
+        for k in kinds:
+            if k not in all_categories:
+                raise ValueError(f"unsupported dtype kind: {k!r}")
+
+            result.update(all_categories[k])
+
+        return result
 
 
 def __array_namespace_info__() -> Info:  # ruff: ignore[dunder-function-name]
