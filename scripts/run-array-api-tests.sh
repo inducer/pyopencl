@@ -6,8 +6,8 @@ REPO_DIR=$(cd -- "${SCRIPT_DIR}/.." &> /dev/null && pwd)
 
 # 1. Determine test directory (defaults to /tmp/array-api-tests or $TMPDIR)
 DEFAULT_TMP="/tmp"
-if [[ -d "/tmp/opencode" ]]; then
-    DEFAULT_TMP="/tmp/opencode"
+if [[ -d "/tmp/pyopencl-array-api-tests" ]]; then
+    DEFAULT_TMP="/tmp/pyopencl-array-api-tests"
 fi
 TESTS_DIR="${ARRAY_API_TESTS_DIR:-${TMPDIR:-$DEFAULT_TMP}/array-api-tests}"
 
@@ -43,4 +43,4 @@ fi
 # 5. Run tests with caller's pytest
 cd "${TESTS_DIR}"
 echo "Running Array API tests from ${TESTS_DIR}..."
-exec "${PYTHON}" -m pytest --disable-extension linalg fft "$@"
+exec "${PYTHON}" -m pytest --sw -v -s --disable-extension linalg fft "$@"

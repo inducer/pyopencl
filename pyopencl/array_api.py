@@ -25,6 +25,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 """
 
+import contextvars
 import math
 import sys
 from dataclasses import dataclass
@@ -44,17 +45,22 @@ from typing_extensions import Buffer as SupportsBufferProtocol
 
 import pyopencl as cl
 import pyopencl.array as cla
+from pyopencl.tools import VectorArg, context_dependent_memoize
 
 
 if TYPE_CHECKING:
+    import types
     from collections.abc import Sequence
 
     from numpy.typing import DTypeLike
 
+    from pyopencl.elementwise import ElementwiseKernel
+
+
 # {{{ types
 
-Array: TypeAlias = "cla.Array"
-Device: TypeAlias = "cl.Device | cl.CommandQueue | str | None"
+Array: TypeAlias = cla.Array
+Device: TypeAlias = cl.Device | cl.CommandQueue | str | None
 
 _T_co = TypeVar("_T_co", covariant=True)
 
@@ -212,10 +218,10 @@ def _get_queue(obj: Any, device: Device | None = None) -> cl.CommandQueue:
             queue = obj.queue
         else:
             queue = _get_default_queue()
-    elif isinstance(device, cl.Device):
-        queue = _get_queue_for_device(device)
     elif isinstance(device, cl.CommandQueue):
         queue = device
+    elif isinstance(device, cl.Device):
+        queue = _get_queue_for_device(device)
     elif isinstance(device, str):
         queue = _get_queue_for_device(_get_device_from_str(device))
     else:
@@ -252,6 +258,55 @@ def _infer_dtype_from(obj: Any, device: cl.Device) -> np.dtype[Any]:
         return np.dtype(np.float64 if has_fp64 else np.float32)
     else:
         return arr.dtype
+
+
+_CURRENT_ALLOCATOR = contextvars.ContextVar("array_api_allocator", default=None)
+
+
+class use_allocator:  # ruff: ignore[invalid-class-name]
+    """Context manager to set the active allocator for Array API allocations."""
+
+    def __init__(self, allocator: cl.Allocator) -> None:
+        self.allocator: cl.Allocator = allocator
+        self.token: contextvars.Token | None = None
+
+    def __enter__(self) -> cl.Allocator:
+        self.token = _CURRENT_ALLOCATOR.set(self.allocator)
+        return self.allocator
+
+    def __exit__(self,
+                 exc_type: type[BaseException] | None,
+                 exc_val: BaseException | None,
+                 exc_tb: types.TracebackType | None) -> None:
+        _CURRENT_ALLOCATOR.reset(self.token)
+
+# }}}
+
+
+# {{{ kernels
+
+
+@context_dependent_memoize
+def _get_isnan_kernel(
+    context: cl.Context,
+    in_dtype: np.dtype[Any],
+) -> ElementwiseKernel:
+    from pyopencl.elementwise import ElementwiseKernel
+
+    if in_dtype.kind == "c":
+        expr = "z[i] = isnan(y[i].real) || isnan(y[i].imag)"
+    else:
+        expr = "z[i] = isnan(y[i])"
+
+    return ElementwiseKernel(
+        context,
+        [
+            VectorArg(np.int8, "z"),
+            VectorArg(in_dtype, "y"),
+        ],
+        expr,
+        name="isnan_kernel",
+    )
 
 # }}}
 
@@ -316,12 +371,42 @@ def can_cast(from_: DTypeLike | Array, to: DTypeLike, /) -> bool:
 
 def finfo(type: DTypeLike | Array, /) -> finfo_object:
     """Machine limits for floating-point data types."""
-    raise NotImplementedError
+    if isinstance(type, cla.Array):
+        dtype = np.dtype(type.dtype)
+    else:
+        dtype = np.dtype(type)
+
+    if dtype.kind not in ("f", "c"):
+        raise ValueError(f"data type {dtype!r} not compatible with finfo")
+
+    result = np.finfo(dtype)
+    return finfo_object(
+        bits=result.bits,
+        eps=float(result.eps),
+        max=float(result.max),
+        min=float(result.min),
+        smallest_normal=float(result.smallest_normal),
+        dtype=dtype
+    )
 
 
 def iinfo(type: DTypeLike | Array, /) -> iinfo_object:
     """Machine limits for integer data types."""
-    raise NotImplementedError
+    if isinstance(type, cla.Array):
+        dtype = np.dtype(type.dtype)
+    else:
+        dtype = np.dtype(type)
+
+    if dtype.kind not in ("i", "u"):
+        raise ValueError(f"data type {dtype!r} not compatible with iinfo")
+
+    result = np.iinfo(dtype)
+    return iinfo_object(
+        bits=result.bits,
+        max=int(result.max),
+        min=int(result.min),
+        dtype=dtype
+    )
 
 
 def isdtype(
@@ -417,7 +502,8 @@ def empty(
     device: Device | None = None,
 ) -> Array:
     """Returns an uninitialized array having a specified shape."""
-    raise NotImplementedError
+    queue = _get_queue(None, device)
+    return cla.empty(queue, shape, dtype=dtype)
 
 
 def empty_like(
@@ -428,7 +514,8 @@ def empty_like(
     device: Device | None = None,
 ) -> Array:
     """Returns an uninitialized array with the same shape as an input array x."""
-    raise NotImplementedError
+    queue = _get_queue(x, device)
+    return cla.empty_like(x, queue, allocator=x.allocator or _CURRENT_ALLOCATOR.get())
 
 
 def eye(
@@ -544,7 +631,8 @@ def zeros(
     device: Device | None = None,
 ) -> Array:
     """Returns a new array having a specified shape and filled with zeros."""
-    raise NotImplementedError
+    queue = _get_queue(None, device)
+    return cla.zeros(queue, shape, dtype, order="C", allocator=_CURRENT_ALLOCATOR.get())
 
 
 def zeros_like(
@@ -557,7 +645,13 @@ def zeros_like(
     """Returns a new array filled with zeros and having the same shape as an
     input array x.
     """
-    raise NotImplementedError
+
+    # FIXME: teach cla.zeros_like to take dtype and queue
+    queue = _get_queue(x, device)
+    result = x._new_like_me(dtype=dtype, queue=queue)
+    result._zero_fill(queue=queue)
+
+    return result
 
 # }}}
 
@@ -758,7 +852,19 @@ def isinf(x: Array, /) -> Array:
 
 def isnan(x: Array, /) -> Array:
     """Tests each element of the input array for NaN."""
-    raise NotImplementedError
+    if x.dtype.kind in {"i", "u"}:
+        result = x._new_like_me(dtype=np.int8)
+        result._zero_fill()
+    elif x.dtype.kind in {"f", "c"}:
+        result = x._new_like_me(dtype=np.int8)
+        result._zero_fill()
+
+        knl = _get_isnan_kernel(x.context, x.dtype)
+        knl(result, x, queue=x.queue)
+    else:
+        raise ValueError(f"'isnan' requires a numeric array: {x.dtype}")
+
+    return result.view(np.bool_)
 
 
 def less(x1: Array | float, x2: Array | float, /) -> Array:
@@ -880,7 +986,7 @@ def pow(
 
 def real(x: Array, /) -> Array:
     """Returns the real component of each element of the input array."""
-    raise NotImplementedError
+    return x.real
 
 
 def reciprocal(x: Array, /) -> Array:
@@ -1363,7 +1469,8 @@ def all(
     """Tests whether all input array elements evaluate to True along a specified
     axis.
     """
-    raise NotImplementedError
+    queue = _get_queue(x, None)
+    return x.all(queue=queue)
 
 
 def any(
