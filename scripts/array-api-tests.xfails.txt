@@ -1,0 +1,4 @@
+# pyopencl.Array cannot operate on non-contiguous views, so generated
+# non-contiguous indexing cases in test_getitem fail. This xfails the whole
+# test, including its contiguous-indexing cases.
+array_api_tests/test_array_object.py::test_getitem

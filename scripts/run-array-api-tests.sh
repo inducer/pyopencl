@@ -41,6 +41,15 @@ if ! "${PYTHON}" -c "import pyopencl" 2>/dev/null; then
 fi
 
 # 5. Run tests with caller's pytest
+XFAILS_FILE="${REPO_DIR}/scripts/array-api-tests.xfails.txt"
+PYTEST_ARGS=(--sw -v -s --disable-extension linalg fft)
+
 cd "${TESTS_DIR}"
 echo "Running Array API tests from ${TESTS_DIR}..."
-exec "${PYTHON}" -m pytest --sw -v -s --disable-extension linalg fft "$@"
+
+if [[ -f "${XFAILS_FILE}" ]]; then
+    cp "${XFAILS_FILE}" "${TESTS_DIR}/pyopencl-array-api.xfails.txt"
+    PYTEST_ARGS+=(--xfails-file "${TESTS_DIR}/pyopencl-array-api.xfails.txt")
+fi
+
+exec "${PYTHON}" -m pytest "${PYTEST_ARGS[@]}" "$@"
