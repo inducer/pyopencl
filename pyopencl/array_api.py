@@ -59,7 +59,6 @@ if TYPE_CHECKING:
 
 # {{{ types
 
-Array: TypeAlias = cla.Array
 Device: TypeAlias = cl.Device | cl.CommandQueue | str | None
 
 _T_co = TypeVar("_T_co", covariant=True)
@@ -214,7 +213,7 @@ def _get_device_from_str(identifier: str) -> cl.Device:
 
 def _get_queue(obj: Any, device: Device | None = None) -> cl.CommandQueue:
     if device is None:
-        if isinstance(obj, cla.Array):
+        if isinstance(obj, Array):
             queue = obj.queue
         else:
             queue = _get_default_queue()
@@ -235,7 +234,7 @@ def _device_supports_fp64(dev: cl.Device) -> bool:
 
 
 def _infer_dtype_from(obj: Any, device: cl.Device) -> np.dtype[Any]:
-    if isinstance(obj, cla.Array):
+    if isinstance(obj, Array):
         return obj.dtype
 
     if hasattr(obj, "dtype"):
@@ -311,6 +310,78 @@ def _get_isnan_kernel(
 # }}}
 
 
+# {{{ Array
+
+
+class Array(cla.Array):
+    # {{{ kernels
+
+    @staticmethod
+    def _scalar_comparison(out: Array,
+                           a: Array,
+                           b: cla.ScalarLike,
+                           op: str,
+                           queue: cl.CommandQueue | None = None) -> cl.Kernel:
+        from pyopencl.elementwise import get_array_scalar_comparison_kernel
+
+        @cla.elwise_kernel_runner
+        def wrapper(out: Array,
+                    a: Array,
+                    b: cla.ScalarLike,
+                    queue: cl.CommandQueue | None = None) -> cl.Kernel:
+            return get_array_scalar_comparison_kernel(out.context, op, a.dtype)
+
+        if isinstance(b, np.bool_):
+            b = bool(b)
+
+        return wrapper(out, a, b, op, queue)
+
+    # }}}
+
+    # {{{ scalar conversions
+
+    def __bool__(self) -> bool:
+        if self.shape != ():
+            raise ValueError(
+                "The truth value of an array with more than one element is ambiguous. "
+                "Use a.any() or a.all()"
+            )
+
+        return bool(self.get())
+
+    def __int__(self) -> int:
+        if self.shape != ():
+            raise TypeError(
+                "only 0-dimensional arrays can be converted to Python scalars"
+            )
+        return int(self.get())
+
+    def __index__(self) -> int:
+        if self.shape != () or self.dtype.kind not in "iu":
+            raise TypeError(
+                "only integer scalar arrays can be converted to a scalar index"
+            )
+        return int(self.get())
+
+    def __float__(self) -> float:
+        if self.shape != ():
+            raise TypeError(
+                "only 0-dimensional arrays can be converted to Python scalars"
+            )
+        return float(self.get())
+
+    def __complex__(self) -> complex:
+        if self.shape != ():
+            raise TypeError(
+                "only 0-dimensional arrays can be converted to Python scalars"
+            )
+        return complex(self.get())
+
+    # }}}
+
+# }}}
+
+
 # {{{ version
 
 __array_api_version__: Final = "2025.12"
@@ -371,7 +442,7 @@ def can_cast(from_: DTypeLike | Array, to: DTypeLike, /) -> bool:
 
 def finfo(type: DTypeLike | Array, /) -> finfo_object:
     """Machine limits for floating-point data types."""
-    if isinstance(type, cla.Array):
+    if isinstance(type, Array):
         dtype = np.dtype(type.dtype)
     else:
         dtype = np.dtype(type)
@@ -392,7 +463,7 @@ def finfo(type: DTypeLike | Array, /) -> finfo_object:
 
 def iinfo(type: DTypeLike | Array, /) -> iinfo_object:
     """Machine limits for integer data types."""
-    if isinstance(type, cla.Array):
+    if isinstance(type, Array):
         dtype = np.dtype(type.dtype)
     else:
         dtype = np.dtype(type)
@@ -462,7 +533,7 @@ def asarray(
     else:
         dtype = np.dtype(dtype)
 
-    if isinstance(obj, cla.Array):
+    if isinstance(obj, Array):
         is_same_dtype = dtype == obj.dtype
         is_same_device = obj.queue is not None and queue.device == obj.queue.device
 
@@ -477,22 +548,23 @@ def asarray(
                     f"casting from {obj.dtype} to {dtype} requires copy=True"
                 )
 
-            return obj
-
-        if is_same_dtype and is_same_device:
-            return obj.copy() if copy is True else obj
-
-        if not is_same_device:
+            result = obj
+        elif is_same_dtype and is_same_device:
+            result = obj.copy() if copy is True else obj
+        elif not is_same_device:
             ary = obj.get()
-            return cla.to_device(queue, ary.astype(dtype))
-
-        return obj.astype(dtype)
+            result = cla.to_device(queue, ary.astype(dtype))
+        else:
+            result = obj.astype(dtype)
     else:
         if copy is False:
             raise ValueError("moving host data to device requires copy=True")
 
         ary = np.asarray(obj, dtype=dtype, copy=copy)
-        return cla.to_device(queue, ary)
+        result = cla.to_device(queue, ary)
+
+    result.__class__ = Array
+    return result
 
 
 def empty(
@@ -503,7 +575,10 @@ def empty(
 ) -> Array:
     """Returns an uninitialized array having a specified shape."""
     queue = _get_queue(None, device)
-    return cla.empty(queue, shape, dtype=dtype)
+    result = cla.empty(queue, shape, dtype=dtype)
+    result.__class__ = Array
+
+    return result
 
 
 def empty_like(
@@ -515,7 +590,10 @@ def empty_like(
 ) -> Array:
     """Returns an uninitialized array with the same shape as an input array x."""
     queue = _get_queue(x, device)
-    return cla.empty_like(x, queue, allocator=x.allocator or _CURRENT_ALLOCATOR.get())
+    result = cla.empty_like(x, queue, allocator=x.allocator or _CURRENT_ALLOCATOR.get())
+    result.__class__ = Array
+
+    return result
 
 
 def eye(
@@ -632,7 +710,11 @@ def zeros(
 ) -> Array:
     """Returns a new array having a specified shape and filled with zeros."""
     queue = _get_queue(None, device)
-    return cla.zeros(queue, shape, dtype, order="C", allocator=_CURRENT_ALLOCATOR.get())
+    result = cla.zeros(queue, shape, dtype, order="C",
+                       allocator=_CURRENT_ALLOCATOR.get())
+    result.__class__ = Array
+
+    return result
 
 
 def zeros_like(
@@ -649,7 +731,10 @@ def zeros_like(
     # FIXME: teach cla.zeros_like to take dtype and queue
     queue = _get_queue(x, device)
     result = x._new_like_me(dtype=dtype, queue=queue)
+    result.__class__ = Array
     result._zero_fill(queue=queue)
+
+    return result
 
     return result
 
