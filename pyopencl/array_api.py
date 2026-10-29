@@ -25,6 +25,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 """
 
+import builtins
 import contextvars
 import math
 import sys
@@ -41,10 +42,11 @@ from typing import (
 )
 
 import numpy as np
-from typing_extensions import Buffer as SupportsBufferProtocol
+from typing_extensions import Buffer as SupportsBufferProtocol, Self
 
 import pyopencl as cl
 import pyopencl.array as cla
+from pyopencl.array import _BOOL_DTYPE
 from pyopencl.tools import VectorArg, context_dependent_memoize
 
 
@@ -73,7 +75,7 @@ class NestedSequence(Protocol[_T_co]):
 
 
 @dataclass(frozen=True)
-class finfo_object:  # ruff: ignore[invalid-class-name]
+class finfo_object:  # ruff: ignore[non-camel-case-class-name]
     """Information about floating-point data types."""
 
     bits: int
@@ -85,7 +87,7 @@ class finfo_object:  # ruff: ignore[invalid-class-name]
 
 
 @dataclass(frozen=True)
-class iinfo_object:  # ruff: ignore[invalid-class-name]
+class iinfo_object:  # ruff: ignore[non-camel-case-class-name]
     """Information about integer data types."""
 
     bits: int
@@ -262,7 +264,7 @@ def _infer_dtype_from(obj: Any, device: cl.Device) -> np.dtype[Any]:
 _CURRENT_ALLOCATOR = contextvars.ContextVar("array_api_allocator", default=None)
 
 
-class use_allocator:  # ruff: ignore[invalid-class-name]
+class use_allocator:  # ruff: ignore[non-camel-case-class-name]
     """Context manager to set the active allocator for Array API allocations."""
 
     def __init__(self, allocator: cl.Allocator) -> None:
@@ -278,6 +280,14 @@ class use_allocator:  # ruff: ignore[invalid-class-name]
                  exc_val: BaseException | None,
                  exc_tb: types.TracebackType | None) -> None:
         _CURRENT_ALLOCATOR.reset(self.token)
+
+
+def _to_clbool_if_bool(obj: Any) -> Any:
+    if isinstance(obj, cla.Array) and obj.dtype == np.bool_:
+        return obj.view(_BOOL_DTYPE)
+    if isinstance(obj, (builtins.bool, np.bool_)):
+        return int(obj)
+    return obj
 
 # }}}
 
@@ -321,20 +331,113 @@ class Array(cla.Array):
                            a: Array,
                            b: cla.ScalarLike,
                            op: str,
-                           queue: cl.CommandQueue | None = None) -> cl.Kernel:
-        from pyopencl.elementwise import get_array_scalar_comparison_kernel
+                           queue: cl.CommandQueue | None = None) -> cl.Event:
+        return cla.Array._scalar_comparison(
+            out, a, _to_clbool_if_bool(b), op=op, queue=queue
+        )
 
-        @cla.elwise_kernel_runner
-        def wrapper(out: Array,
-                    a: Array,
-                    b: cla.ScalarLike,
-                    queue: cl.CommandQueue | None = None) -> cl.Kernel:
-            return get_array_scalar_comparison_kernel(out.context, op, a.dtype)
+    # }}}
 
-        if isinstance(b, np.bool_):
-            b = bool(b)
+    # {{{ indexing
 
-        return wrapper(out, a, b, op, queue)
+    def __setitem__(self, subscript, value):
+        if self.dtype == np.bool_:
+            self.view(_BOOL_DTYPE)[subscript] = _to_clbool_if_bool(value)
+            return
+
+        super().__setitem__(subscript, value)
+
+    # }}}
+
+    # {{{ comparisons
+
+    def __eq__(self, other: object) -> Self:  # pyright: ignore[reportIncompatibleMethodOverride]
+        res = super().__eq__(other)
+        return res if res is NotImplemented else res.view(np.bool_)
+
+    def __ne__(self, other: object) -> Self:  # pyright: ignore[reportIncompatibleMethodOverride]
+        res = super().__ne__(other)
+        return res if res is NotImplemented else res.view(np.bool_)
+
+    def __lt__(self, other: object) -> Self:
+        res = super().__lt__(other)
+        return res if res is NotImplemented else res.view(np.bool_)
+
+    def __le__(self, other: object) -> Self:
+        res = super().__le__(other)
+        return res if res is NotImplemented else res.view(np.bool_)
+
+    def __gt__(self, other: object) -> Self:
+        res = super().__gt__(other)
+        return res if res is NotImplemented else res.view(np.bool_)
+
+    def __ge__(self, other: object) -> Self:
+        res = super().__ge__(other)
+        return res if res is NotImplemented else res.view(np.bool_)
+
+    # }}}
+
+    # {{{ bitwise
+
+    def __and__(self, other: object) -> Self:
+        if self.dtype == np.bool_:
+            res = self.view(_BOOL_DTYPE) & _to_clbool_if_bool(other)
+            return res if res is NotImplemented else res.view(np.bool_)
+
+        return super().__and__(_to_clbool_if_bool(other))
+
+    def __rand__(self, other: object) -> Self:
+        return self.__and__(other)
+
+    def __or__(self, other: object) -> Self:
+        if self.dtype == np.bool_:
+            res = self.view(_BOOL_DTYPE) | _to_clbool_if_bool(other)
+            return res if res is NotImplemented else res.view(np.bool_)
+
+        return super().__or__(_to_clbool_if_bool(other))
+
+    def __ror__(self, other: object) -> Self:
+        return self.__or__(other)
+
+    def __xor__(self, other: object) -> Self:
+        if self.dtype == np.bool_:
+            res = self.view(_BOOL_DTYPE) ^ _to_clbool_if_bool(other)
+            return res if res is NotImplemented else res.view(np.bool_)
+
+        return super().__xor__(_to_clbool_if_bool(other))
+
+    def __rxor__(self, other: object) -> Self:
+        return self.__xor__(other)
+
+    def __invert__(self) -> Self:
+        if self.dtype == np.bool_:
+            return (1 - self.view(_BOOL_DTYPE)).view(np.bool_)
+
+        return super().__invert__()
+
+    # }}}
+
+    # {{{ any / all
+
+    def any(
+        self,
+        queue: cl.CommandQueue | None = None,
+        wait_for: cl.WaitList = None,
+    ) -> bool:
+        if self.dtype == np.bool_:
+            return bool(self.view(_BOOL_DTYPE).any(queue=queue, wait_for=wait_for))
+
+        return bool(super().any(queue=queue, wait_for=wait_for))
+
+    def all(
+        self,
+        queue: cl.CommandQueue | None = None,
+        wait_for: cl.WaitList = None,
+    ) -> bool:
+        if self.dtype == np.bool_:
+            return bool(self.view(_BOOL_DTYPE).all(queue=queue, wait_for=wait_for))
+
+        return bool(super().all(queue=queue, wait_for=wait_for))
 
     # }}}
 
@@ -347,7 +450,7 @@ class Array(cla.Array):
                 "Use a.any() or a.all()"
             )
 
-        return bool(self.get())
+        return builtins.bool(self.get())
 
     def __int__(self) -> int:
         if self.shape != ():
@@ -938,10 +1041,10 @@ def isinf(x: Array, /) -> Array:
 def isnan(x: Array, /) -> Array:
     """Tests each element of the input array for NaN."""
     if x.dtype.kind in {"i", "u"}:
-        result = x._new_like_me(dtype=np.int8)
+        result = x._new_like_me(dtype=_BOOL_DTYPE)
         result._zero_fill()
     elif x.dtype.kind in {"f", "c"}:
-        result = x._new_like_me(dtype=np.int8)
+        result = x._new_like_me(dtype=_BOOL_DTYPE)
         result._zero_fill()
 
         knl = _get_isnan_kernel(x.context, x.dtype)
@@ -1722,7 +1825,7 @@ def dtypes(
 
 # {{{ linalg extension
 
-class linalg:  # ruff: ignore[invalid-class-name]
+class linalg:  # ruff: ignore[non-camel-case-class-name]
     """Linear algebra extension for the Array API standard."""
 
     @staticmethod
@@ -1917,7 +2020,7 @@ sys.modules[__name__ + ".linalg"] = linalg  # type: ignore[assignment]
 
 # {{{ fft extension
 
-class fft:  # ruff: ignore[invalid-class-name]
+class fft:  # ruff: ignore[non-camel-case-class-name]
     """Fourier transform extension for the Array API standard."""
 
     @staticmethod
