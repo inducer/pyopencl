@@ -35,13 +35,13 @@ class CLCharacterizationWarning(UserWarning):
 
 @memoize
 def has_double_support(dev: cl.Device):
-    return any(ext == "cl_khr_fp64" for ext in dev.extensions.split(" "))
+    return dev.has_extension("cl_khr_fp64")
 
 
 def has_amd_double_support(dev: cl.Device):
     """"Fix to allow incomplete amd double support in low end boards"""
 
-    return any(ext == "cl_amd_fp64" for ext in dev.extensions.split(" "))
+    return dev.has_extension("cl_amd_fp64")
 
 
 def reasonable_work_group_size_multiple(
