@@ -764,7 +764,7 @@ def get_subset_dot_kernel(
 
 
 _MINMAX_PREAMBLE = """
-#define MY_INFINITY (1./0)
+#define MY_INFINITY (1.f/0)
 #define fmin_nanprop(a, b) (isnan(a) || isnan(b)) ? a+b : fmin(a, b)
 #define fmax_nanprop(a, b) (isnan(a) || isnan(b)) ? a+b : fmax(a, b)
 """

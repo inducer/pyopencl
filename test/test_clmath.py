@@ -465,12 +465,15 @@ def test_complex_muladd(ctx_factory: cl.CtxFactory, dtype):
 
     arrs_dev = [cl_array.to_device(queue, arr) for arr in arrs]
 
-    prg_str = """
+    double_preamble = """
     #if __OPENCL_C_VERSION__ < 120
     #pragma OPENCL EXTENSION cl_khr_fp64: enable
     #endif
     #define PYOPENCL_DEFINE_CDOUBLE
 
+    """ if dtype == np.complex128 else ""
+
+    prg_str = double_preamble + """
     #include <pyopencl-complex.h>
 
     __kernel void foo(

@@ -1252,7 +1252,8 @@ class Array:
                 result = self._new_like_me(
                         _get_common_dtype(self, other, self.queue))
                 result.add_event(
-                        self._axpbz(result, self.dtype.type(1), self, -other))
+                        self._axpbz(result, self.dtype.type(1), self,
+                                    np.negative(result.dtype.type(other))))
                 return result
         else:
             return NotImplemented
@@ -1374,7 +1375,8 @@ class Array:
                 result = self._new_like_me(common_dtype)
                 result.add_event(
                         self._axpbz(result,
-                                    np.true_divide(common_dtype.type(1), other),
+                                    result.dtype.type(np.true_divide(
+                                        result.dtype.type(1), np.asarray(other))),
                                     self, self.dtype.type(0)))
                 return result
         else:
@@ -1614,7 +1616,10 @@ class Array:
         elif np.isscalar(other):
             result = self._new_like_me(
                     _get_common_dtype(self, other, self.queue))
-            result.add_event(self._pow_scalar(result, self, other))
+            exponent_dtype = result.dtype
+            if np.isrealobj(other):
+                exponent_dtype = result.dtype.type(0).real.dtype
+            result.add_event(self._pow_scalar(result, self, exponent_dtype.type(other)))
             return result
         else:
             return NotImplemented
@@ -3138,14 +3143,15 @@ def if_positive(
 # {{{ minimum/maximum
 
 @elwise_kernel_runner
-def _minimum_maximum_backend(out, a, b, minmax):
+def _minimum_maximum_backend(out, a, b, minmax, comparison_dtype):
     from pyopencl.elementwise import get_minmaximum_kernel
     return get_minmaximum_kernel(out.context, minmax,
             out.dtype,
             a.dtype if isinstance(a, Array) else np.dtype(type(a)),
             b.dtype if isinstance(b, Array) else np.dtype(type(b)),
             elementwise.get_argument_kind(a),
-            elementwise.get_argument_kind(b))
+            elementwise.get_argument_kind(b),
+            comparison_dtype=comparison_dtype)
 
 
 def maximum(a, b, out=None, queue: cl.CommandQueue | None = None):
@@ -3163,14 +3169,22 @@ def maximum(a, b, out=None, queue: cl.CommandQueue | None = None):
 
     queue = queue or a.queue or b.queue
 
+    out_dtype = _get_common_dtype(a, b, queue)
     if out is None:
-        out_dtype = _get_common_dtype(a, b, queue)
         if not a_is_scalar:
             out = a._new_like_me(out_dtype, queue)
         elif not b_is_scalar:
             out = b._new_like_me(out_dtype, queue)
 
-    out.add_event(_minimum_maximum_backend(out, a, b, queue=queue, minmax="max"))
+    assert isinstance(out, Array)
+    # The output dtype must not affect the comparison when out is supplied.
+    if a_is_scalar:
+        a = out_dtype.type(a)
+    if b_is_scalar:
+        b = out_dtype.type(b)
+
+    out.add_event(_minimum_maximum_backend(
+        out, a, b, queue=queue, minmax="max", comparison_dtype=out_dtype))
 
     return out
 
@@ -3189,14 +3203,22 @@ def minimum(a, b, out=None, queue: cl.CommandQueue | None = None):
 
     queue = queue or a.queue or b.queue
 
+    out_dtype = _get_common_dtype(a, b, queue)
     if out is None:
-        out_dtype = _get_common_dtype(a, b, queue)
         if not a_is_scalar:
             out = a._new_like_me(out_dtype, queue)
         elif not b_is_scalar:
             out = b._new_like_me(out_dtype, queue)
 
-    out.add_event(_minimum_maximum_backend(out,  a, b, queue=queue, minmax="min"))
+    assert isinstance(out, Array)
+    # The output dtype must not affect the comparison when out is supplied.
+    if a_is_scalar:
+        a = out_dtype.type(a)
+    if b_is_scalar:
+        b = out_dtype.type(b)
+
+    out.add_event(_minimum_maximum_backend(
+        out, a, b, queue=queue, minmax="min", comparison_dtype=out_dtype))
 
     return out
 
@@ -3235,6 +3257,10 @@ def _logical_op(x1: Array | ScalarLike,
 
         assert queue is not None
         assert out.shape == ary_arg.shape and out.dtype == np.int8
+
+        if (isinstance(scalar_arg, (float, np.float64))
+                and not has_double_support(queue.device)):
+            scalar_arg = np.float32(bool(scalar_arg))
 
         knl = elementwise.get_array_scalar_binop_kernel(
             queue.context,

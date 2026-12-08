@@ -606,13 +606,14 @@ def test_scan(ctx_factory: cl.CtxFactory, dtype, scan_cls):
 def test_scan_with_vectorargs_with_offsets(ctx_factory: cl.CtxFactory, scan_cls):
     context = ctx_factory()
     queue = cl.CommandQueue(context)
+    dtype = np.float64 if has_double_support(context.devices[0]) else np.float32
 
     from pyopencl.tools import VectorArg
 
     knl = scan_cls(
-            context, float,
+            context, dtype,
             arguments=[
-                VectorArg(float, "input", with_offset=True),
+                VectorArg(dtype, "input", with_offset=True),
                 VectorArg(int, "segment", with_offset=True),
                 ],
             input_expr="input[i]",
@@ -625,7 +626,7 @@ def test_scan_with_vectorargs_with_offsets(ctx_factory: cl.CtxFactory, scan_cls)
     n = 20
 
     rng = np.random.default_rng(seed=42)
-    host_data = rng.integers(0, 10, n).astype(np.float64)
+    host_data = rng.integers(0, 10, n).astype(dtype)
     dev_data = cl_array.to_device(queue, host_data)
     segment_data = np.zeros(n, dtype=int)
     dev_segment_data = cl_array.to_device(queue, segment_data)
@@ -928,6 +929,7 @@ def test_list_builder_with_memoryobject(ctx_factory: cl.CtxFactory):
 
     context = ctx_factory()
     queue = cl.CommandQueue(context)
+    dtype = np.float64 if has_double_support(context.devices[0]) else np.float32
 
     from pyopencl.algorithm import ListOfListsBuilder
     from pyopencl.tools import VectorArg
@@ -936,10 +938,10 @@ def test_list_builder_with_memoryobject(ctx_factory: cl.CtxFactory):
             {
                 APPEND_mylist(input_list[i]);
             }
-            """, arg_decls=[VectorArg(float, "input_list")])
+            """, arg_decls=[VectorArg(dtype, "input_list")])
 
     n = 10000
-    input_list = cl_array.zeros(queue, (n,), float)
+    input_list = cl_array.zeros(queue, (n,), dtype)
     result, _evt = builder(queue, n, input_list.data)
 
     inf = result["mylist"]
@@ -953,6 +955,7 @@ def test_list_builder_with_offset(ctx_factory: cl.CtxFactory):
 
     context = ctx_factory()
     queue = cl.CommandQueue(context)
+    dtype = np.float64 if has_double_support(context.devices[0]) else np.float32
 
     from pyopencl.algorithm import ListOfListsBuilder
     from pyopencl.tools import VectorArg
@@ -962,10 +965,10 @@ def test_list_builder_with_offset(ctx_factory: cl.CtxFactory):
                 APPEND_mylist(input_list[i]);
             }
             """, arg_decls=[
-                VectorArg(float, "input_list", with_offset=True)])
+                VectorArg(dtype, "input_list", with_offset=True)])
 
     n = 10000
-    input_list = cl_array.zeros(queue, (n + 10,), float)
+    input_list = cl_array.zeros(queue, (n + 10,), dtype)
     input_list[10:] = 1
 
     result, _evt = builder(queue, n, input_list[10:])
