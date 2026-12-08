@@ -241,9 +241,10 @@ def test_zeros_large_array(ctx_factory: cl.CtxFactory):
     if dev.address_bits == 64 and dev.max_mem_alloc_size >= 8 * size:
         # this shouldn't hang/cause errors
         # see https://github.com/inducer/pyopencl/issues/395
-        a_gpu = cl_array.zeros(queue, (size,), dtype="float64")
+        dtype = np.float64 if has_double_support(dev) else np.int64
+        a_gpu = cl_array.zeros(queue, (size,), dtype=dtype)
         # run a couple kernels to ensure no propagated runtime errors
-        a_gpu[...] = 1.
+        a_gpu[...] = 1
         a_gpu = 2 * a_gpu - 3
 
 # }}}
@@ -400,7 +401,10 @@ def test_div_type_matches_numpy(ctx_factory: cl.CtxFactory, dtype, op):
     res = op(4*a, 3*a)
     a_np = a.get()
     res_np = op(4*a_np, 3*a_np)
-    assert res_np.dtype == res.dtype
+    if res_np.dtype == np.float64 and not has_double_support(queue.device):
+        assert res.dtype == np.float32
+    else:
+        assert res.dtype == res_np.dtype
     assert np.allclose(res_np, res.get())
 
 # }}}
@@ -451,10 +455,32 @@ def test_pow_number(ctx_factory: cl.CtxFactory):
     a = np.array([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]).astype(np.float32)
     a_gpu = cl_array.to_device(queue, a)
 
+    np.testing.assert_allclose((a_gpu ** 2.5).get(), a ** 2.5, rtol=1e-5)
+
     result = pow(a_gpu, 2).get()
     assert (np.abs(a ** 2 - result) < 1e-3).all()
 
 # }}}
+
+
+@pytest.mark.parametrize("dtype", [np.complex64, np.complex128])
+@pytest.mark.parametrize("exponent", [2, 2.0, np.float32(0.5), np.float64(0.5)])
+def test_complex_power_real_scalar(ctx_factory: cl.CtxFactory, dtype, exponent):
+    ctx = ctx_factory()
+    queue = cl.CommandQueue(ctx)
+    if dtype == np.complex128 and not has_double_support(queue.device):
+        pytest.skip("double precision not supported")
+
+    a = np.array([0, 1j, 1 + 1j], dtype=dtype)
+    a_gpu = cl_array.to_device(queue, a)
+    result = (a_gpu ** exponent).get()
+    rtol = 1e-5 if result.dtype == np.complex64 else 1e-12
+    real_dtype = result.real.dtype
+    # NumPy's scalar promotion may otherwise compute a lower-precision reference.
+    expected = a.astype(result.dtype) ** real_dtype.type(exponent)
+    # Some implementations return the smallest subnormal instead of exact zero.
+    atol = np.finfo(real_dtype).smallest_subnormal
+    np.testing.assert_allclose(result, expected, rtol=rtol, atol=atol)
 
 
 # {{{ test_multiply
@@ -581,6 +607,8 @@ def test_subtract_scalar(ctx_factory: cl.CtxFactory):
     # convert a to a gpu object
     a_gpu = cl_array.to_device(queue, a)
 
+    np.testing.assert_array_equal((a_gpu - 7.5).get(), a - 7.5)
+
     result = (a_gpu - 7).get()
     assert (a - 7 == result).all()
 
@@ -605,8 +633,12 @@ def test_divide_scalar(ctx_factory: cl.CtxFactory):
                   np.int8, np.int16, np.int32,
                   np.float32, np.complex64)
     from pyopencl.characterize import has_double_support
+    downcasts: dict[np.dtype, np.dtype] = {}
     if has_double_support(queue.device):
         dtypes = (*dtypes, np.float64, np.complex128)
+    else:
+        downcasts = {np.dtype(np.float64): np.dtype(np.float32),
+                     np.dtype(np.complex128): np.dtype(np.complex64)}
 
     from itertools import product
 
@@ -618,12 +650,12 @@ def test_divide_scalar(ctx_factory: cl.CtxFactory):
         b = a / s
         b_gpu = a_gpu / s
         assert (np.abs(b_gpu.get() - b) < 1e-3).all()
-        assert b_gpu.dtype is b.dtype
+        assert b_gpu.dtype == downcasts.get(b.dtype, b.dtype)
 
         c = s / a
         c_gpu = s / a_gpu
         assert (np.abs(c_gpu.get() - c) < 1e-3).all()
-        assert c_gpu.dtype is c.dtype
+        assert c_gpu.dtype == downcasts.get(c.dtype, c.dtype)
 
 # }}}
 
@@ -1875,13 +1907,14 @@ def test_stack(ctx_factory: cl.CtxFactory, input_dims, order):
     # Replicates pytato/test/test_codegen.py::test_stack
     cl_ctx = ctx_factory()
     queue = cl.CommandQueue(cl_ctx)
+    dtype = np.float64 if has_double_support(cl_ctx.devices[0]) else np.float32
 
     shape = (2, 2, 2)[:input_dims]
     axis = -1 if order == "F" else 0
 
     rng = np.random.default_rng(seed=42)
-    x_in = rng.random(size=shape)
-    y_in = rng.random(size=shape)
+    x_in = rng.random(size=shape, dtype=dtype)
+    y_in = rng.random(size=shape, dtype=dtype)
     x_in = x_in if order == "C" else np.asfortranarray(x_in)
     y_in = y_in if order == "C" else np.asfortranarray(y_in)
 
@@ -1960,6 +1993,7 @@ def test_branch_operations_on_nans(ctx_factory: cl.CtxFactory,
         op, special_a, special_b):
     ctx = ctx_factory()
     cq = cl.CommandQueue(ctx)
+    dtype = np.float64 if has_double_support(ctx.devices[0]) else np.float32
 
     def sb_or(x):
         if special_b is None:
@@ -1968,9 +2002,9 @@ def test_branch_operations_on_nans(ctx_factory: cl.CtxFactory,
             return special_b
 
     x_np = np.array([special_a, sb_or(1.), special_a, sb_or(2.), sb_or(3.)],
-            dtype=np.float64)
+            dtype=dtype)
     y_np = np.array([special_a, special_a, sb_or(1.), sb_or(3.), sb_or(2.)],
-            dtype=np.float64)
+            dtype=dtype)
 
     x_cl = cl_array.to_device(cq, x_np)
     y_cl = cl_array.to_device(cq, y_np)
@@ -2033,6 +2067,7 @@ def test_arithmetic_on_non_scalars(ctx_factory: cl.CtxFactory):
     from dataclasses import dataclass
     ctx = ctx_factory()
     cq = cl.CommandQueue(ctx)
+    dtype = np.float64 if has_double_support(ctx.devices[0]) else np.float32
 
     @dataclass
     class ArrayContainer:
@@ -2041,8 +2076,9 @@ def test_arithmetic_on_non_scalars(ctx_factory: cl.CtxFactory):
         def __eq__(self, other):
             return ArrayContainer(self._data == other)
 
+    container = ArrayContainer(np.ones(100, dtype=dtype))
     with pytest.raises(TypeError):
-        ArrayContainer(np.ones(100)) + cl_array.zeros(cq, (10,), dtype=np.float64)
+        _ = container + cl_array.zeros(cq, (10,), dtype=dtype)
 
 # }}}
 
@@ -2055,13 +2091,15 @@ def test_arithmetic_with_device_scalars(ctx_factory: cl.CtxFactory, which):
 
     ctx = ctx_factory()
     cq = cl.CommandQueue(ctx)
+    dtype = np.float64 if has_double_support(ctx.devices[0]) else np.float32
+    rtol = 1e-7 if dtype == np.float64 else 1e-5
 
     rng = np.random.default_rng(seed=42)
     ndim = rng.integers(1, 5)
 
     shape = tuple(rng.integers(2, 7) for i in range(ndim))
 
-    x_in = rng.random(shape)
+    x_in = rng.random(shape, dtype=dtype)
     x_cl = cl_array.to_device(cq, x_in)
     idx = tuple(rng.integers(0, dim) for dim in shape)
 
@@ -2069,7 +2107,7 @@ def test_arithmetic_with_device_scalars(ctx_factory: cl.CtxFactory, which):
     res_cl = op(x_cl, x_cl[idx])
     res_np = op(x_in, x_in[idx])
 
-    np.testing.assert_allclose(res_cl.get(), res_np)
+    np.testing.assert_allclose(res_cl.get(), res_np, rtol=rtol)
 
 # }}}
 
@@ -2081,11 +2119,12 @@ def test_arithmetic_with_device_scalars(ctx_factory: cl.CtxFactory, which):
 def test_if_positive_with_scalars(ctx_factory: cl.CtxFactory, then_type, else_type):
     ctx = ctx_factory()
     cq = cl.CommandQueue(ctx)
+    dtype = float if has_double_support(ctx.devices[0]) else np.float32
 
     rng = np.random.default_rng(seed=42)
     shape = (512,)
 
-    criterion_np = rng.random(shape)
+    criterion_np = rng.random(shape, dtype=dtype)
     criterion_cl = cl_array.to_device(cq, criterion_np)
 
     def _get_array_or_scalar(rtype, value):
@@ -2102,8 +2141,8 @@ def test_if_positive_with_scalars(ctx_factory: cl.CtxFactory, then_type, else_ty
 
         return ary_np, ary_cl
 
-    then_np, then_cl = _get_array_or_scalar(then_type, 0.0)
-    else_np, else_cl = _get_array_or_scalar(else_type, 1.0)
+    then_np, then_cl = _get_array_or_scalar(then_type, dtype(0.0))
+    else_np, else_cl = _get_array_or_scalar(else_type, dtype(1.0))
 
     result_cl = cl_array.if_positive(criterion_cl < 0.5, then_cl, else_cl)
     result_np = np.where(criterion_np < 0.5, then_np, else_np)
@@ -2118,11 +2157,12 @@ def test_if_positive_with_scalars(ctx_factory: cl.CtxFactory, then_type, else_ty
 def test_maximum_minimum_with_scalars(ctx_factory: cl.CtxFactory):
     ctx = ctx_factory()
     cq = cl.CommandQueue(ctx)
+    dtype = np.float64 if has_double_support(ctx.devices[0]) else np.float32
 
-    a_np = np.float64(4.0)
+    a_np = dtype(4.0)
     a_cl = cl_array.to_device(cq, np.array(a_np)).with_queue(None)
 
-    b_np = np.float64(-3.0)
+    b_np = dtype(-3.0)
     b_cl = cl_array.to_device(cq, np.array(b_np)).with_queue(None)
 
     result = cl_array.maximum(a_np, b_cl, queue=cq)
@@ -2159,6 +2199,48 @@ def test_maximum_minimum_with_scalars(ctx_factory: cl.CtxFactory):
 # }}}
 
 
+@pytest.mark.parametrize("op", ["minimum", "maximum"])
+@pytest.mark.parametrize("scalar_first", [False, True])
+@pytest.mark.parametrize("scalar", [
+    np.int32(200), np.int32(-200), np.int64(200), np.int64(-200)])
+def test_minimum_maximum_scalar_with_narrow_out(
+        ctx_factory: cl.CtxFactory, op, scalar_first, scalar):
+    ctx = ctx_factory()
+    queue = cl.CommandQueue(ctx)
+    a = np.array([-300, -1, 1, 300], dtype=np.int32)
+    a_gpu = cl_array.to_device(queue, a)
+    out = cl_array.empty(queue, a.shape, np.int8)
+    expected = np.empty(a.shape, dtype=np.int8)
+    args = (scalar, a) if scalar_first else (a, scalar)
+    gpu_args = (scalar, a_gpu) if scalar_first else (a_gpu, scalar)
+
+    getattr(np, op)(*args, out=expected)
+    result = getattr(cl_array, op)(*gpu_args, out=out, queue=queue)
+
+    assert result is out
+    np.testing.assert_array_equal(result.get(), expected)
+
+
+@pytest.mark.parametrize("op", ["minimum", "maximum"])
+@pytest.mark.parametrize("scalar_first", [False, True])
+def test_minimum_maximum_scalar_with_integer_out(
+        ctx_factory: cl.CtxFactory, op, scalar_first):
+    ctx = ctx_factory()
+    queue = cl.CommandQueue(ctx)
+    a = np.array([-1.5, 0, 1.5, np.pi], dtype=np.float32)
+    scalar = np.float64(1.25) if has_double_support(queue.device) else 1.25
+    a_gpu = cl_array.to_device(queue, a)
+    out = cl_array.empty(queue, a.shape, np.int32)
+    args = (scalar, a) if scalar_first else (a, scalar)
+    gpu_args = (scalar, a_gpu) if scalar_first else (a_gpu, scalar)
+    expected = getattr(np, op)(*args).astype(np.int32)
+
+    result = getattr(cl_array, op)(*gpu_args, out=out, queue=queue)
+
+    assert result is out
+    np.testing.assert_array_equal(result.get(), expected)
+
+
 # {{{ test_empty_reductions_vs_numpy
 
 @pytest.mark.parametrize(("reduction", "supports_initial"), [
@@ -2172,10 +2254,12 @@ def test_empty_reductions_vs_numpy(ctx_factory: cl.CtxFactory,
         reduction, supports_initial):
     ctx = ctx_factory()
     cq = cl.CommandQueue(ctx)
+    dtype = np.float64 if has_double_support(ctx.devices[0]) else np.float32
+    rtol = 1e-7 if dtype == np.float64 else 1e-5
 
     # {{{ empty
 
-    x_np = np.array([], dtype=np.float64)
+    x_np = np.array([], dtype=dtype)
     x_cl = cl_array.to_device(cq, x_np)
 
     try:
@@ -2191,7 +2275,7 @@ def test_empty_reductions_vs_numpy(ctx_factory: cl.CtxFactory,
         if isinstance(result, cl_array.Array):
             result = result.get()
 
-        np.testing.assert_allclose(result, ref)
+        np.testing.assert_allclose(result, ref, rtol=rtol)
 
     # }}}
 
@@ -2203,23 +2287,23 @@ def test_empty_reductions_vs_numpy(ctx_factory: cl.CtxFactory,
         if isinstance(result, cl_array.Array):
             result = result.get()
 
-        np.testing.assert_allclose(result, ref)
+        np.testing.assert_allclose(result, ref, rtol=rtol)
 
     # }}}
 
     # {{{ non-empty with initial
 
     if supports_initial:
-        x_np = np.linspace(-1, 1, 10)
+        x_np = np.linspace(-1, 1, 10, dtype=dtype)
         x_cl = cl_array.to_device(cq, x_np)
 
         ref = getattr(np, reduction.__name__)(x_np, initial=5.0)
         result = reduction(x_cl, initial=5.0).get()
-        np.testing.assert_allclose(result, ref)
+        np.testing.assert_allclose(result, ref, rtol=rtol)
 
         ref = getattr(np, reduction.__name__)(x_np, initial=-5.0)
         result = reduction(x_cl, initial=-5.0).get()
-        np.testing.assert_allclose(result, ref)
+        np.testing.assert_allclose(result, ref, rtol=rtol)
 
     # }}}
 
@@ -2239,11 +2323,12 @@ def test_reduction_nan_handling(ctx_factory: cl.CtxFactory,
         reduction, input_case, with_initial):
     ctx = ctx_factory()
     cq = cl.CommandQueue(ctx)
+    dtype = np.float64 if has_double_support(ctx.devices[0]) else np.float32
 
     if input_case == "only nans":
-        x_np = np.array([np.nan, np.nan], dtype=np.float64)
+        x_np = np.array([np.nan, np.nan], dtype=dtype)
     elif input_case == "mixed":
-        x_np = np.array([np.nan, 1.], dtype=np.float64)
+        x_np = np.array([np.nan, 1.], dtype=dtype)
     else:
         raise ValueError("invalid input case")
 
@@ -2270,7 +2355,12 @@ def test_dtype_conversions(ctx_factory: cl.CtxFactory):
     ctx = ctx_factory()
     queue = cl.CommandQueue(ctx)
 
-    ary = cl_array.to_device(queue, np.linspace(0, 1, 32))
+    if has_double_support(queue.device):
+        ary = cl_array.to_device(queue, np.linspace(0, 1, 32))
+        dtypes = [np.float32, np.float64]
+    else:
+        ary = cl_array.to_device(queue, np.arange(32, dtype=np.int32))
+        dtypes = [np.int32, np.int64, np.float32]
 
     for func, nargs, arg_name in [
             (cl_array.sum, 1, "dtype"),
@@ -2278,7 +2368,7 @@ def test_dtype_conversions(ctx_factory: cl.CtxFactory):
             (cl_array.vdot, 2, "dtype"),
             (cl_array.cumsum, 1, "output_dtype"),
             ]:
-        for dtype in [np.float32, np.float64]:
+        for dtype in dtypes:
             result = func(*((ary,) * nargs), **{arg_name: dtype})
             assert result.dtype == dtype, result.dtype
 
@@ -2348,17 +2438,18 @@ def test_logical_and_or(ctx_factory: cl.CtxFactory):
     rng = np.random.default_rng(seed=0)
     ctx = ctx_factory()
     cq = cl.CommandQueue(ctx)
+    dtype = np.float64 if has_double_support(ctx.devices[0]) else np.float32
 
     for op in ["logical_and", "logical_or"]:
-        x_np = rng.random((10, 4))
-        y_np = rng.random((10, 4))
-        zeros_np = np.zeros((10, 4))
-        ones_np = np.ones((10, 4))
+        x_np = rng.random((10, 4), dtype=dtype)
+        y_np = rng.random((10, 4), dtype=dtype)
+        zeros_np = np.zeros((10, 4), dtype=dtype)
+        ones_np = np.ones((10, 4), dtype=dtype)
 
         x_cl = cl_array.to_device(cq, x_np)
         y_cl = cl_array.to_device(cq, y_np)
-        zeros_cl = cl_array.zeros(cq, (10, 4), np.float64)
-        ones_cl = cl_array.zeros(cq, (10, 4), np.float64) + 1
+        zeros_cl = cl_array.zeros(cq, (10, 4), dtype)
+        ones_cl = cl_array.zeros(cq, (10, 4), dtype) + 1
 
         np.testing.assert_array_equal(
             getattr(cl_array, op)(x_cl, y_cl).get(),
@@ -2376,25 +2467,37 @@ def test_logical_and_or(ctx_factory: cl.CtxFactory):
             getattr(cl_array, op)(x_cl, 0.0).get(),
             getattr(np, op)(x_np, 0.0))
 
+        mixed_np = np.array([0, 1], dtype=dtype)
+        mixed_cl = cl_array.to_device(cq, mixed_np)
+        for scalar_type in [float, np.float64]:
+            for value in [0.0, -0.0, 1e-300, np.nan, np.inf, -np.inf]:
+                scalar = scalar_type(value)
+                expected = getattr(np, op)(mixed_np, scalar)
+                np.testing.assert_array_equal(
+                    getattr(cl_array, op)(mixed_cl, scalar).get(), expected)
+                np.testing.assert_array_equal(
+                    getattr(cl_array, op)(scalar, mixed_cl).get(), expected)
+
 
 def test_logical_not(ctx_factory: cl.CtxFactory):
     # NOTE: Copied over from pycuda/test/test_gpuarray.py
     ctx = ctx_factory()
     cq = cl.CommandQueue(ctx)
+    dtype = np.float64 if has_double_support(ctx.devices[0]) else np.float32
 
     rng = np.random.default_rng(seed=0)
-    x_np = rng.random((10, 4))
+    x_np = rng.random((10, 4), dtype=dtype)
     x_cl = cl_array.to_device(cq, x_np)
 
     np.testing.assert_array_equal(
         cl_array.logical_not(x_cl).get(),
         np.logical_not(x_np))
     np.testing.assert_array_equal(
-        cl_array.logical_not(cl_array.zeros(cq, 10, np.float64)).get(),
-        np.logical_not(np.zeros(10)))
+        cl_array.logical_not(cl_array.zeros(cq, 10, dtype)).get(),
+        np.logical_not(np.zeros(10, dtype=dtype)))
     np.testing.assert_array_equal(
-        cl_array.logical_not(cl_array.zeros(cq, 10, np.float64) + 1).get(),
-        np.logical_not(np.ones(10)))
+        cl_array.logical_not(cl_array.zeros(cq, 10, dtype) + 1).get(),
+        np.logical_not(np.ones(10, dtype=dtype)))
 
 
 # {{{ test XDG_CACHE_HOME handling
@@ -2464,8 +2567,13 @@ def test_numpy_type_promotion_with_cl_arrays(ctx_factory: cl.CtxFactory):
     assert np.result_type(42, NotReallyAnArray()) == np.float64
 
     from pyopencl.array import _get_common_dtype
-    assert _get_common_dtype(42, NotReallyAnArray(), queue) == np.float64
-    assert _get_common_dtype(42.0, NotReallyAnArray(), queue) == np.float64
+    for scalar in (42, 42.0):
+        if has_double_support(queue.device):
+            assert _get_common_dtype(scalar, NotReallyAnArray(), queue) == np.float64
+        else:
+            with pytest.warns(cl_array.DoubleDowncastWarning):
+                dtype = _get_common_dtype(scalar, NotReallyAnArray(), queue)
+            assert dtype == np.float32
 
 
 if __name__ == "__main__":

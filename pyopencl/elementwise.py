@@ -1120,10 +1120,13 @@ def get_minmaximum_kernel(context: cl.Context,
                           dtype_x: np.dtype[Any],
                           dtype_y: np.dtype[Any],
                           kind_x: ArgumentKind,
-                          kind_y: ArgumentKind) -> cl.Kernel:
-    if dtype_z.kind == "f":
+                          kind_y: ArgumentKind,
+                          comparison_dtype: np.dtype[Any] | None = None) -> cl.Kernel:
+    if comparison_dtype is None:
+        comparison_dtype = np.result_type(dtype_x, dtype_y)
+    if comparison_dtype.kind == "f":
         reduce_func = f"f{minmax}_nanprop"
-    elif dtype_z.kind in "iu":
+    elif comparison_dtype.kind in "iu":
         reduce_func = minmax
     else:
         raise TypeError("unsupported dtype specified")
@@ -1133,6 +1136,10 @@ def get_minmaximum_kernel(context: cl.Context,
     tp_z = dtype_to_ctype(dtype_z)
     decl_x, acc_x = get_decl_and_access_for_kind("x", kind_x)
     decl_y, acc_y = get_decl_and_access_for_kind("y", kind_y)
+    # Compare in the operand common dtype, then convert to the output dtype.
+    comparison_ctype = dtype_to_ctype(comparison_dtype)
+    acc_x = f"(({comparison_ctype}) ({acc_x}))"
+    acc_y = f"(({comparison_ctype}) ({acc_y}))"
 
     return get_elwise_kernel(context,
             f"{tp_z} *z, {tp_x} {decl_x}, {tp_y} {decl_y}",
