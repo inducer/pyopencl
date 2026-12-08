@@ -803,6 +803,8 @@ class Platform:
 
     _get_cl_version = pyopencl._monkeypatch.generic_get_cl_version
 
+    def has_extension(self, ext: str) -> bool: ...
+
     profile: str
     version: str
     name: str
@@ -839,6 +841,8 @@ class Device:
     def host_timer(self) -> int: ...
 
     _get_cl_version = pyopencl._monkeypatch.generic_get_cl_version
+
+    def has_extension(self, ext: str) -> bool: ...
 
     __repr__ = pyopencl._monkeypatch.device_repr
 

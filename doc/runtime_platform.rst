@@ -24,6 +24,11 @@ Platform
 
         See :class:`platform_info` for values of *param*.
 
+    .. method:: has_extension(ext)
+
+        Return *True* if *ext* is listed among the space-separated OpenCL
+        extension names reported by ``extensions``.
+
     .. method:: get_devices(device_type=device_type.ALL)
 
         Return a list of devices matching *device_type*.
@@ -56,6 +61,14 @@ Device
     .. method:: get_info(param)
 
         See :class:`device_info` for values of *param*.
+
+    .. method:: has_extension(ext)
+
+        Return *True* if *ext* is listed among the space-separated OpenCL
+        extension names reported by ``extensions``. Useful for checking
+        optional features or vendor-specific info attributes (such as
+        ``cl_amd_device_attribute_query`` before accessing ``board_name_amd``)
+        without substring matching pitfalls.
 
     .. automethod:: from_int_ptr
     .. autoattribute:: int_ptr

@@ -86,6 +86,13 @@ def generic_get_cl_version(self: _cl.Platform):
     return int(match.group(1)), int(match.group(2))
 
 
+def generic_has_extension(self: _cl.Platform | _cl.Device, ext: str) -> bool:
+    """Return *True* if *ext* is listed among the space-separated OpenCL
+    extension names reported by ``self.extensions``.
+    """
+    return ext in self.extensions.rstrip("\x00").split()
+
+
 def platform_repr(self: _cl.Platform):
     return f"<pyopencl.Platform '{self.name}' at 0x{self.int_ptr:x}>"
 
@@ -723,6 +730,7 @@ def _add_functionality():
 
     _cl.Platform.__repr__ = platform_repr
     _cl.Platform._get_cl_version = generic_get_cl_version
+    _cl.Platform.has_extension = generic_has_extension
 
     # }}}
 
@@ -732,6 +740,7 @@ def _add_functionality():
 
     # undocumented for now:
     _cl.Device._get_cl_version = generic_get_cl_version
+    _cl.Device.has_extension = generic_has_extension
     _cl.Device.hashable_model_and_version_identifier = property(
             device_hashable_model_and_version_identifier)
     _cl.Device.persistent_unique_id = property(device_persistent_unique_id)

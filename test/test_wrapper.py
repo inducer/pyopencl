@@ -1614,6 +1614,38 @@ def test_set_arg_none(ctx_factory: cl.CtxFactory):
     prg.sum.set_arg(0, None)
 
 
+def test_has_extension(ctx_factory: cl.CtxFactory):
+    ctx = ctx_factory()
+    device, = ctx.devices
+    platform = device.platform
+
+    for obj in (device, platform):
+        exts = obj.extensions.rstrip("\x00").split()
+        ext_set = set(exts)
+        for ext in exts:
+            assert obj.has_extension(ext)
+            for candidate in (ext[:-1], ext[1:]):
+                if candidate and candidate not in ext_set:
+                    assert not obj.has_extension(candidate)
+        assert not obj.has_extension("")
+        assert not obj.has_extension("cl_nonexistent_extension_xyz")
+        if len(exts) >= 2:
+            assert not obj.has_extension(f"{exts[0]} {exts[1]}")
+
+    class _FakeExtHolder:
+        extensions: str = "cl_khr_fp16 cl_amd_device_attribute_query\x00"
+
+    from typing import Any
+
+    from pyopencl._monkeypatch import generic_has_extension
+
+    holder: Any = _FakeExtHolder()
+    assert generic_has_extension(holder, "cl_khr_fp16")
+    assert generic_has_extension(holder, "cl_amd_device_attribute_query")
+    assert not generic_has_extension(holder, "cl_khr_fp")
+    assert not generic_has_extension(holder, "")
+
+
 if __name__ == "__main__":
     import sys
     if len(sys.argv) > 1:
