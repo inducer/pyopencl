@@ -98,11 +98,11 @@ extend-ignore = [
     "multiple-spaces-after-comma",
     "module-import-not-at-top-of-file",
     "printf-string-formatting",
-    "f-string",
+    "str-format",
     "type-check-without-type-error",
-    "blind-except",
+    "catch-exception-or-base-exception",
     "try-consider-else",
-    "pytest-parameter-with-default-argument",
+    "pytest-parameter-with-default-value",
 
     # FIXME: This is a longer discussion...
     "non-empty-init-module",
@@ -121,11 +121,11 @@ exclude = [
 "examples/black-hole-accretion.py" = ["N", "line-too-long", "B", "SIM"]
 "examples/n-body.py" = ["N", "line-too-long", "PLW"]
 "pyopencl/__init__.py" = ["unsorted-imports"]
-"contrib/fortran-to-opencl/translate.py" = ["invalid-function-name", "mixed-case-variable-in-class-scope", "B"]
-"doc/*.py" = ["missing-required-import", "exec-builtin"]
+"contrib/fortran-to-opencl/translate.py" = ["non-lowercase-function-name", "mixed-case-variable-in-class-scope", "B"]
+"doc/*.py" = ["missing-required-import", "exec"]
 "examples/*.py" = ["missing-required-import"]
-"test/*.py" = ["missing-required-import", "blind-except"]
-"test/test_*.py" = ["missing-required-import", "exec-builtin"]
+"test/*.py" = ["missing-required-import", "catch-exception-or-base-exception"]
+"test/test_*.py" = ["missing-required-import", "exec"]
 "contrib/**/*.py" = ["missing-required-import"]
 "*.ipynb" = ["missing-required-import"]
 "pyopencl/_cl.pyi" = ["unannotated-assignment-in-stub", "complex-if-statement-in-stub"]

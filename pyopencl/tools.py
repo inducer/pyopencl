@@ -894,7 +894,6 @@ def parse_arg_list(
 
     def parse_single_arg(obj: str | Argument) -> DtypedArgument:
         if isinstance(obj, str):
-            from pyopencl.tools import parse_c_arg
             return parse_c_arg(obj, with_offset=with_offset)
         else:
             assert isinstance(obj, DtypedArgument)
@@ -1626,7 +1625,7 @@ def is_spirv(s: str | bytes) -> TypeIs[bytes]:
 # {{{ numpy key types builder
 
 class _NumpyTypesKeyBuilder(KeyBuilderBase):  # pyright: ignore[reportUnusedClass]
-    def update_for_VectorArg(self, key_hash: Hash, key: VectorArg) -> None:  # ruff:ignore[invalid-function-name]
+    def update_for_VectorArg(self, key_hash: Hash, key: VectorArg) -> None:  # ruff:ignore[non-lowercase-function-name]
         self.rec(key_hash, key.dtype)
         self.update_for_str(key_hash, key.name)
         self.rec(key_hash, key.with_offset)
