@@ -282,7 +282,7 @@ class ArrayHasOffsetError(ValueError):
         ValueError.__init__(self, val)
 
 
-class _copy_queue:  # ruff:ignore[invalid-class-name]
+class _copy_queue:  # ruff:ignore[non-camel-case-class-name]
     pass
 
 
@@ -2122,7 +2122,7 @@ class Array:
                 strides=tuple(new_strides))
 
     @property
-    def T(self):  # ruff:ignore[invalid-function-name]
+    def T(self):  # ruff:ignore[non-lowercase-function-name]
         """
         .. versionadded:: 2015.2
         """
@@ -2378,7 +2378,7 @@ def as_strided(ary, shape=None, strides=None):
             data=ary.data, strides=strides)
 
 
-class _same_as_transfer:  # ruff:ignore[invalid-class-name]
+class _same_as_transfer:  # ruff:ignore[non-camel-case-class-name]
     pass
 
 

@@ -57,7 +57,7 @@ class LogicError(Error):
 class RuntimeError(Error):
     ...
 
-class status_code(IntEnum):  # ruff:ignore[invalid-class-name]
+class status_code(IntEnum):  # ruff:ignore[non-camel-case-class-name]
     SUCCESS = auto()
     DEVICE_NOT_FOUND = auto()
     DEVICE_NOT_AVAILABLE = auto()
@@ -123,7 +123,7 @@ class status_code(IntEnum):  # ruff:ignore[invalid-class-name]
     MAX_SIZE_RESTRICTION_EXCEEDED = auto()
     to_string = classmethod(pyopencl._monkeypatch.to_string)
 
-class platform_info(IntEnum):  # ruff:ignore[invalid-class-name]
+class platform_info(IntEnum):  # ruff:ignore[non-camel-case-class-name]
     PROFILE = auto()
     VERSION = auto()
     NAME = auto()
@@ -134,7 +134,7 @@ class platform_info(IntEnum):  # ruff:ignore[invalid-class-name]
     EXTENSIONS_WITH_VERSION = auto()
     to_string = classmethod(pyopencl._monkeypatch.to_string)
 
-class device_type(IntEnum):  # ruff:ignore[invalid-class-name]
+class device_type(IntEnum):  # ruff:ignore[non-camel-case-class-name]
     DEFAULT = auto()
     CPU = auto()
     GPU = auto()
@@ -143,7 +143,7 @@ class device_type(IntEnum):  # ruff:ignore[invalid-class-name]
     ALL = auto()
     to_string = classmethod(pyopencl._monkeypatch.to_string)
 
-class device_info(IntEnum):  # ruff:ignore[invalid-class-name]
+class device_info(IntEnum):  # ruff:ignore[non-camel-case-class-name]
     TYPE = auto()
     VENDOR_ID = auto()
     MAX_COMPUTE_UNITS = auto()
@@ -294,11 +294,11 @@ class device_info(IntEnum):  # ruff:ignore[invalid-class-name]
     NUM_SIMULTANEOUS_INTEROPS_INTEL = auto()
     to_string = classmethod(pyopencl._monkeypatch.to_string)
 
-class device_topology_type_amd(IntEnum):  # ruff:ignore[invalid-class-name]
+class device_topology_type_amd(IntEnum):  # ruff:ignore[non-camel-case-class-name]
     PCIE = auto()
     to_string = classmethod(pyopencl._monkeypatch.to_string)
 
-class device_fp_config(IntEnum):  # ruff:ignore[invalid-class-name]
+class device_fp_config(IntEnum):  # ruff:ignore[non-camel-case-class-name]
     DENORM = auto()
     INF_NAN = auto()
     ROUND_TO_NEAREST = auto()
@@ -309,30 +309,30 @@ class device_fp_config(IntEnum):  # ruff:ignore[invalid-class-name]
     CORRECTLY_ROUNDED_DIVIDE_SQRT = auto()
     to_string = classmethod(pyopencl._monkeypatch.to_string)
 
-class device_mem_cache_type(IntEnum):  # ruff:ignore[invalid-class-name]
+class device_mem_cache_type(IntEnum):  # ruff:ignore[non-camel-case-class-name]
     NONE = auto()
     READ_ONLY_CACHE = auto()
     READ_WRITE_CACHE = auto()
     to_string = classmethod(pyopencl._monkeypatch.to_string)
 
-class device_local_mem_type(IntEnum):  # ruff:ignore[invalid-class-name]
+class device_local_mem_type(IntEnum):  # ruff:ignore[non-camel-case-class-name]
     LOCAL = auto()
     GLOBAL = auto()
     to_string = classmethod(pyopencl._monkeypatch.to_string)
 
-class device_exec_capabilities(IntEnum):  # ruff:ignore[invalid-class-name]
+class device_exec_capabilities(IntEnum):  # ruff:ignore[non-camel-case-class-name]
     KERNEL = auto()
     NATIVE_KERNEL = auto()
     to_string = classmethod(pyopencl._monkeypatch.to_string)
 
-class device_svm_capabilities(IntEnum):  # ruff:ignore[invalid-class-name]
+class device_svm_capabilities(IntEnum):  # ruff:ignore[non-camel-case-class-name]
     COARSE_GRAIN_BUFFER = auto()
     FINE_GRAIN_BUFFER = auto()
     FINE_GRAIN_SYSTEM = auto()
     ATOMICS = auto()
     to_string = classmethod(pyopencl._monkeypatch.to_string)
 
-class command_queue_properties(IntEnum):  # ruff:ignore[invalid-class-name]
+class command_queue_properties(IntEnum):  # ruff:ignore[non-camel-case-class-name]
     _zero = 0
     OUT_OF_ORDER_EXEC_MODE_ENABLE = auto()
     PROFILING_ENABLE = auto()
@@ -340,7 +340,7 @@ class command_queue_properties(IntEnum):  # ruff:ignore[invalid-class-name]
     ON_DEVICE_DEFAULT = auto()
     to_string = classmethod(pyopencl._monkeypatch.to_string)
 
-class context_info(IntEnum):  # ruff:ignore[invalid-class-name]
+class context_info(IntEnum):  # ruff:ignore[non-camel-case-class-name]
     REFERENCE_COUNT = auto()
     DEVICES = auto()
     PROPERTIES = auto()
@@ -348,15 +348,15 @@ class context_info(IntEnum):  # ruff:ignore[invalid-class-name]
     INTEROP_USER_SYNC = auto()
     to_string = classmethod(pyopencl._monkeypatch.to_string)
 
-class gl_context_info(IntEnum):  # ruff:ignore[invalid-class-name]
+class gl_context_info(IntEnum):  # ruff:ignore[non-camel-case-class-name]
     to_string = classmethod(pyopencl._monkeypatch.to_string)
 
-class context_properties(IntEnum):  # ruff:ignore[invalid-class-name]
+class context_properties(IntEnum):  # ruff:ignore[non-camel-case-class-name]
     PLATFORM = auto()
     OFFLINE_DEVICES_AMD = auto()
     to_string = classmethod(pyopencl._monkeypatch.to_string)
 
-class command_queue_info(IntEnum):  # ruff:ignore[invalid-class-name]
+class command_queue_info(IntEnum):  # ruff:ignore[non-camel-case-class-name]
     CONTEXT = auto()
     DEVICE = auto()
     REFERENCE_COUNT = auto()
@@ -364,13 +364,13 @@ class command_queue_info(IntEnum):  # ruff:ignore[invalid-class-name]
     PROPERTIES_ARRAY = auto()
     to_string = classmethod(pyopencl._monkeypatch.to_string)
 
-class queue_properties(IntEnum):  # ruff:ignore[invalid-class-name]
+class queue_properties(IntEnum):  # ruff:ignore[non-camel-case-class-name]
     PROPERTIES = auto()
     SIZE = auto()
     DEVICE_DEFAULT = auto()
     to_string = classmethod(pyopencl._monkeypatch.to_string)
 
-class mem_flags(IntEnum):  # ruff:ignore[invalid-class-name]
+class mem_flags(IntEnum):  # ruff:ignore[non-camel-case-class-name]
     READ_WRITE = auto()
     WRITE_ONLY = auto()
     READ_ONLY = auto()
@@ -384,7 +384,7 @@ class mem_flags(IntEnum):  # ruff:ignore[invalid-class-name]
     KERNEL_READ_AND_WRITE = auto()
     to_string = classmethod(pyopencl._monkeypatch.to_string)
 
-class svm_mem_flags(IntEnum):  # ruff:ignore[invalid-class-name]
+class svm_mem_flags(IntEnum):  # ruff:ignore[non-camel-case-class-name]
     READ_WRITE = auto()
     WRITE_ONLY = auto()
     READ_ONLY = auto()
@@ -392,7 +392,7 @@ class svm_mem_flags(IntEnum):  # ruff:ignore[invalid-class-name]
     SVM_ATOMICS = auto()
     to_string = classmethod(pyopencl._monkeypatch.to_string)
 
-class channel_order(IntEnum):  # ruff:ignore[invalid-class-name]
+class channel_order(IntEnum):  # ruff:ignore[non-camel-case-class-name]
     R = auto()
     A = auto()
     RG = auto()
@@ -412,7 +412,7 @@ class channel_order(IntEnum):  # ruff:ignore[invalid-class-name]
     ABGR = auto()
     to_string = classmethod(pyopencl._monkeypatch.to_string)
 
-class channel_type(IntEnum):  # ruff:ignore[invalid-class-name]
+class channel_type(IntEnum):  # ruff:ignore[non-camel-case-class-name]
     SNORM_INT8 = auto()
     SNORM_INT16 = auto()
     UNORM_INT8 = auto()
@@ -431,7 +431,7 @@ class channel_type(IntEnum):  # ruff:ignore[invalid-class-name]
     UNORM_INT_101010_2 = auto()
     to_string = classmethod(pyopencl._monkeypatch.to_string)
 
-class mem_object_type(IntEnum):  # ruff:ignore[invalid-class-name]
+class mem_object_type(IntEnum):  # ruff:ignore[non-camel-case-class-name]
     BUFFER = auto()
     IMAGE2D = auto()
     IMAGE3D = auto()
@@ -442,11 +442,11 @@ class mem_object_type(IntEnum):  # ruff:ignore[invalid-class-name]
     PIPE = auto()
     to_string = classmethod(pyopencl._monkeypatch.to_string)
 
-class mem_properties(IntEnum):  # ruff:ignore[invalid-class-name]
+class mem_properties(IntEnum):  # ruff:ignore[non-camel-case-class-name]
     DEVICE_PRIVATE_ADDRESS_EXT = auto()
     to_string = classmethod(pyopencl._monkeypatch.to_string)
 
-class mem_info(IntEnum):  # ruff:ignore[invalid-class-name]
+class mem_info(IntEnum):  # ruff:ignore[non-camel-case-class-name]
     TYPE = auto()
     FLAGS = auto()
     SIZE = auto()
@@ -461,7 +461,7 @@ class mem_info(IntEnum):  # ruff:ignore[invalid-class-name]
     DEVICE_ADDRESS_EXT = auto()
     to_string = classmethod(pyopencl._monkeypatch.to_string)
 
-class image_info(IntEnum):  # ruff:ignore[invalid-class-name]
+class image_info(IntEnum):  # ruff:ignore[non-camel-case-class-name]
     FORMAT = auto()
     ELEMENT_SIZE = auto()
     ROW_PITCH = auto()
@@ -475,18 +475,18 @@ class image_info(IntEnum):  # ruff:ignore[invalid-class-name]
     NUM_SAMPLES = auto()
     to_string = classmethod(pyopencl._monkeypatch.to_string)
 
-class pipe_info(IntEnum):  # ruff:ignore[invalid-class-name]
+class pipe_info(IntEnum):  # ruff:ignore[non-camel-case-class-name]
     PACKET_SIZE = auto()
     MAX_PACKETS = auto()
     PROPERTIES = auto()
     to_string = classmethod(pyopencl._monkeypatch.to_string)
 
-class pipe_properties(IntEnum):  # ruff:ignore[invalid-class-name]
+class pipe_properties(IntEnum):  # ruff:ignore[non-camel-case-class-name]
     PACKET_SIZE = auto()
     MAX_PACKETS = auto()
     to_string = classmethod(pyopencl._monkeypatch.to_string)
 
-class addressing_mode(IntEnum):  # ruff:ignore[invalid-class-name]
+class addressing_mode(IntEnum):  # ruff:ignore[non-camel-case-class-name]
     NONE = auto()
     CLAMP_TO_EDGE = auto()
     CLAMP = auto()
@@ -494,12 +494,12 @@ class addressing_mode(IntEnum):  # ruff:ignore[invalid-class-name]
     MIRRORED_REPEAT = auto()
     to_string = classmethod(pyopencl._monkeypatch.to_string)
 
-class filter_mode(IntEnum):  # ruff:ignore[invalid-class-name]
+class filter_mode(IntEnum):  # ruff:ignore[non-camel-case-class-name]
     NEAREST = auto()
     LINEAR = auto()
     to_string = classmethod(pyopencl._monkeypatch.to_string)
 
-class sampler_info(IntEnum):  # ruff:ignore[invalid-class-name]
+class sampler_info(IntEnum):  # ruff:ignore[non-camel-case-class-name]
     REFERENCE_COUNT = auto()
     CONTEXT = auto()
     NORMALIZED_COORDS = auto()
@@ -514,19 +514,19 @@ class sampler_info(IntEnum):  # ruff:ignore[invalid-class-name]
     LOD_MAX_KHR = auto()
     to_string = classmethod(pyopencl._monkeypatch.to_string)
 
-class sampler_properties(IntEnum):  # ruff:ignore[invalid-class-name]
+class sampler_properties(IntEnum):  # ruff:ignore[non-camel-case-class-name]
     NORMALIZED_COORDS = auto()
     ADDRESSING_MODE = auto()
     FILTER_MODE = auto()
     to_string = classmethod(pyopencl._monkeypatch.to_string)
 
-class map_flags(IntEnum):  # ruff:ignore[invalid-class-name]
+class map_flags(IntEnum):  # ruff:ignore[non-camel-case-class-name]
     READ = auto()
     WRITE = auto()
     WRITE_INVALIDATE_REGION = auto()
     to_string = classmethod(pyopencl._monkeypatch.to_string)
 
-class program_info(IntEnum):  # ruff:ignore[invalid-class-name]
+class program_info(IntEnum):  # ruff:ignore[non-camel-case-class-name]
     REFERENCE_COUNT = auto()
     CONTEXT = auto()
     NUM_DEVICES = auto()
@@ -541,7 +541,7 @@ class program_info(IntEnum):  # ruff:ignore[invalid-class-name]
     SCOPE_GLOBAL_DTORS_PRESENT = auto()
     to_string = classmethod(pyopencl._monkeypatch.to_string)
 
-class program_build_info(IntEnum):  # ruff:ignore[invalid-class-name]
+class program_build_info(IntEnum):  # ruff:ignore[non-camel-case-class-name]
     STATUS = auto()
     OPTIONS = auto()
     LOG = auto()
@@ -549,14 +549,14 @@ class program_build_info(IntEnum):  # ruff:ignore[invalid-class-name]
     GLOBAL_VARIABLE_TOTAL_SIZE = auto()
     to_string = classmethod(pyopencl._monkeypatch.to_string)
 
-class program_binary_type(IntEnum):  # ruff:ignore[invalid-class-name]
+class program_binary_type(IntEnum):  # ruff:ignore[non-camel-case-class-name]
     NONE = auto()
     COMPILED_OBJECT = auto()
     LIBRARY = auto()
     EXECUTABLE = auto()
     to_string = classmethod(pyopencl._monkeypatch.to_string)
 
-class kernel_info(IntEnum):  # ruff:ignore[invalid-class-name]
+class kernel_info(IntEnum):  # ruff:ignore[non-camel-case-class-name]
     FUNCTION_NAME = auto()
     NUM_ARGS = auto()
     REFERENCE_COUNT = auto()
@@ -565,7 +565,7 @@ class kernel_info(IntEnum):  # ruff:ignore[invalid-class-name]
     ATTRIBUTES = auto()
     to_string = classmethod(pyopencl._monkeypatch.to_string)
 
-class kernel_arg_info(IntEnum):  # ruff:ignore[invalid-class-name]
+class kernel_arg_info(IntEnum):  # ruff:ignore[non-camel-case-class-name]
     ADDRESS_QUALIFIER = auto()
     ACCESS_QUALIFIER = auto()
     TYPE_NAME = auto()
@@ -573,21 +573,21 @@ class kernel_arg_info(IntEnum):  # ruff:ignore[invalid-class-name]
     NAME = auto()
     to_string = classmethod(pyopencl._monkeypatch.to_string)
 
-class kernel_arg_address_qualifier(IntEnum):  # ruff:ignore[invalid-class-name]
+class kernel_arg_address_qualifier(IntEnum):  # ruff:ignore[non-camel-case-class-name]
     GLOBAL = auto()
     LOCAL = auto()
     CONSTANT = auto()
     PRIVATE = auto()
     to_string = classmethod(pyopencl._monkeypatch.to_string)
 
-class kernel_arg_access_qualifier(IntEnum):  # ruff:ignore[invalid-class-name]
+class kernel_arg_access_qualifier(IntEnum):  # ruff:ignore[non-camel-case-class-name]
     READ_ONLY = auto()
     WRITE_ONLY = auto()
     READ_WRITE = auto()
     NONE = auto()
     to_string = classmethod(pyopencl._monkeypatch.to_string)
 
-class kernel_arg_type_qualifier(IntEnum):  # ruff:ignore[invalid-class-name]
+class kernel_arg_type_qualifier(IntEnum):  # ruff:ignore[non-camel-case-class-name]
     NONE = auto()
     CONST = auto()
     RESTRICT = auto()
@@ -595,7 +595,7 @@ class kernel_arg_type_qualifier(IntEnum):  # ruff:ignore[invalid-class-name]
     PIPE = auto()
     to_string = classmethod(pyopencl._monkeypatch.to_string)
 
-class kernel_work_group_info(IntEnum):  # ruff:ignore[invalid-class-name]
+class kernel_work_group_info(IntEnum):  # ruff:ignore[non-camel-case-class-name]
     WORK_GROUP_SIZE = 0x11B0
     COMPILE_WORK_GROUP_SIZE = 0x11B1
     LOCAL_MEM_SIZE = 0x11B2
@@ -604,7 +604,7 @@ class kernel_work_group_info(IntEnum):  # ruff:ignore[invalid-class-name]
     GLOBAL_WORK_SIZE = 0x11B5
     to_string = classmethod(pyopencl._monkeypatch.to_string)
 
-class kernel_sub_group_info(IntEnum):  # ruff:ignore[invalid-class-name]
+class kernel_sub_group_info(IntEnum):  # ruff:ignore[non-camel-case-class-name]
     MAX_SUB_GROUP_SIZE_FOR_NDRANGE = auto()
     SUB_GROUP_COUNT_FOR_NDRANGE = auto()
     LOCAL_SIZE_FOR_SUB_GROUP_COUNT = auto()
@@ -612,7 +612,7 @@ class kernel_sub_group_info(IntEnum):  # ruff:ignore[invalid-class-name]
     COMPILE_NUM_SUB_GROUPS = auto()
     to_string = classmethod(pyopencl._monkeypatch.to_string)
 
-class event_info(IntEnum):  # ruff:ignore[invalid-class-name]
+class event_info(IntEnum):  # ruff:ignore[non-camel-case-class-name]
     COMMAND_QUEUE = auto()
     COMMAND_TYPE = auto()
     REFERENCE_COUNT = auto()
@@ -620,7 +620,7 @@ class event_info(IntEnum):  # ruff:ignore[invalid-class-name]
     CONTEXT = auto()
     to_string = classmethod(pyopencl._monkeypatch.to_string)
 
-class command_type(IntEnum):  # ruff:ignore[invalid-class-name]
+class command_type(IntEnum):  # ruff:ignore[non-camel-case-class-name]
     NDRANGE_KERNEL = auto()
     TASK = auto()
     NATIVE_KERNEL = auto()
@@ -654,14 +654,14 @@ class command_type(IntEnum):  # ruff:ignore[invalid-class-name]
     SVM_MIGRATE_MEM = auto()
     to_string = classmethod(pyopencl._monkeypatch.to_string)
 
-class command_execution_status(IntEnum):  # ruff:ignore[invalid-class-name]
+class command_execution_status(IntEnum):  # ruff:ignore[non-camel-case-class-name]
     COMPLETE = auto()
     RUNNING = auto()
     SUBMITTED = auto()
     QUEUED = auto()
     to_string = classmethod(pyopencl._monkeypatch.to_string)
 
-class profiling_info(IntEnum):  # ruff:ignore[invalid-class-name]
+class profiling_info(IntEnum):  # ruff:ignore[non-camel-case-class-name]
     QUEUED = auto()
     SUBMIT = auto()
     START = auto()
@@ -669,19 +669,19 @@ class profiling_info(IntEnum):  # ruff:ignore[invalid-class-name]
     COMPLETE = auto()
     to_string = classmethod(pyopencl._monkeypatch.to_string)
 
-class mem_migration_flags(IntEnum):  # ruff:ignore[invalid-class-name]
+class mem_migration_flags(IntEnum):  # ruff:ignore[non-camel-case-class-name]
     HOST = auto()
     CONTENT_UNDEFINED = auto()
     to_string = classmethod(pyopencl._monkeypatch.to_string)
 
-class device_partition_property(IntEnum):  # ruff:ignore[invalid-class-name]
+class device_partition_property(IntEnum):  # ruff:ignore[non-camel-case-class-name]
     EQUALLY = auto()
     BY_COUNTS = auto()
     BY_COUNTS_LIST_END = auto()
     BY_AFFINITY_DOMAIN = auto()
     to_string = classmethod(pyopencl._monkeypatch.to_string)
 
-class device_affinity_domain(IntEnum):  # ruff:ignore[invalid-class-name]
+class device_affinity_domain(IntEnum):  # ruff:ignore[non-camel-case-class-name]
     NUMA = auto()
     L4_CACHE = auto()
     L3_CACHE = auto()
@@ -690,7 +690,7 @@ class device_affinity_domain(IntEnum):  # ruff:ignore[invalid-class-name]
     NEXT_PARTITIONABLE = auto()
     to_string = classmethod(pyopencl._monkeypatch.to_string)
 
-class device_atomic_capabilities(IntEnum):  # ruff:ignore[invalid-class-name]
+class device_atomic_capabilities(IntEnum):  # ruff:ignore[non-camel-case-class-name]
     ORDER_RELAXED = auto()
     ORDER_ACQ_REL = auto()
     ORDER_SEQ_CST = auto()
@@ -700,12 +700,12 @@ class device_atomic_capabilities(IntEnum):  # ruff:ignore[invalid-class-name]
     SCOPE_ALL_DEVICES = auto()
     to_string = classmethod(pyopencl._monkeypatch.to_string)
 
-class device_device_enqueue_capabilities(IntEnum):  # ruff:ignore[invalid-class-name]
+class device_device_enqueue_capabilities(IntEnum):  # ruff:ignore[non-camel-case-class-name]
     SUPPORTED = auto()
     REPLACEABLE_DEFAULT = auto()
     to_string = classmethod(pyopencl._monkeypatch.to_string)
 
-class version_bits(IntEnum):  # ruff:ignore[invalid-class-name]
+class version_bits(IntEnum):  # ruff:ignore[non-camel-case-class-name]
     MAJOR_BITS = auto()
     MINOR_BITS = auto()
     PATCH_BITS = auto()
@@ -714,12 +714,12 @@ class version_bits(IntEnum):  # ruff:ignore[invalid-class-name]
     PATCH_MASK = auto()
     to_string = classmethod(pyopencl._monkeypatch.to_string)
 
-class khronos_vendor_id(IntEnum):  # ruff:ignore[invalid-class-name]
+class khronos_vendor_id(IntEnum):  # ruff:ignore[non-camel-case-class-name]
     CODEPLAY = auto()
 
     to_string = classmethod(pyopencl._monkeypatch.to_string)
 
-class gl_object_type(IntEnum):  # ruff:ignore[invalid-class-name]
+class gl_object_type(IntEnum):  # ruff:ignore[non-camel-case-class-name]
     BUFFER = auto()
     TEXTURE2D = auto()
     TEXTURE3D = auto()
@@ -727,7 +727,7 @@ class gl_object_type(IntEnum):  # ruff:ignore[invalid-class-name]
 
     to_string = pyopencl._monkeypatch.to_string
 
-class gl_texture_info(IntEnum):  # ruff:ignore[invalid-class-name]
+class gl_texture_info(IntEnum):  # ruff:ignore[non-camel-case-class-name]
     TEXTURE_TARGET = auto()
     MIPMAP_LEVEL = auto()
 
@@ -1682,7 +1682,7 @@ class Sampler:
     lod_min_khr: float
     lod_max_khr: float
 
-class program_kind(IntEnum):  # ruff:ignore[invalid-class-name]
+class program_kind(IntEnum):  # ruff:ignore[non-camel-case-class-name]
     UNKNOWN = auto()
     SOURCE = auto()
     BINARY = auto()
