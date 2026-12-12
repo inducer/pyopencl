@@ -231,6 +231,19 @@ def _get_queue(obj: Any, device: Device | None = None) -> cl.CommandQueue:
     return queue
 
 
+def _has_same_context(*args: Any) -> bool:
+    ctx = None
+    for obj in args:
+        if isinstance(obj, Array):
+            if ctx is None:
+                ctx = obj.context
+
+            if obj.context is not None and ctx is not obj.context:
+                return False
+
+    return True
+
+
 def _device_supports_fp64(dev: cl.Device) -> bool:
     return ("cl_khr_fp64" in dev.extensions) or (dev.double_fp_config > 0)
 
@@ -1382,7 +1395,12 @@ def reshape(
     copy: bool | None = None,
 ) -> Array:
     """Gives a new shape to an array without changing its data."""
-    raise NotImplementedError
+    result = x.reshape(shape)
+
+    if copy is True:
+        result = result.copy()
+
+    return result
 
 
 def roll(
@@ -1477,7 +1495,38 @@ def searchsorted(
 
 def where(condition: Array, x1: Array, x2: Array, /) -> Array:
     """Returns elements chosen from x1 or x2 depending on condition."""
-    raise NotImplementedError
+    queue = _get_queue(condition)
+    if not _has_same_context(condition, x1, x2):
+        raise ValueError("'where' operands must have the same OpenCL context")
+
+    dtype = np.result_type(
+        x1.dtype if isinstance(x1, Array) else x1,
+        x2.dtype if isinstance(x2, Array) else x2,
+    )
+
+    result_is_bool = dtype == np.bool_
+    work_dtype = _BOOL_DTYPE if result_is_bool else dtype
+
+    cond = asarray(condition, dtype=bool, device=queue)
+    then_ = asarray(x1, dtype=work_dtype, device=queue)
+    else_ = asarray(x2, dtype=work_dtype, device=queue)
+
+    shapes = {ary.shape for ary in (cond, then_, else_) if ary.shape != ()}
+    if len(shapes) > 1:
+        raise NotImplementedError(
+            "broadcasting is not supported in 'where': got shapes "
+            f"{cond.shape}, {then_.shape}, {else_.shape}"
+        )
+
+    shape = shapes.pop() if shapes else ()
+    if cond.shape != shape:
+        raise NotImplementedError(
+            "broadcasting is not supported in 'where': "
+            f"from shape {cond.shape} to {shape}"
+        )
+
+    result = cla.if_positive(_to_clbool_if_bool(cond), then_, else_)
+    return result.view(np.bool_) if result_is_bool else result
 
 # }}}
 
