@@ -324,6 +324,15 @@ def _get_isnan_kernel(
 
 
 class Array(cla.Array):
+    def __array_namespace__(self, /, *, api_version: str | None = None):
+        if api_version is not None and api_version != __array_api_version__:
+            raise ValueError(
+                f"unsupported array API version: {api_version!r} "
+                f"(this module supports {__array_api_version__!r})"
+            )
+
+        return sys.modules[__name__]
+
     # {{{ kernels
 
     @staticmethod
