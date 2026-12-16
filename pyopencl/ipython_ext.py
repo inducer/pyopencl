@@ -70,3 +70,18 @@ class PyOpenCLMagics(Magics):
 
 def load_ipython_extension(ip: InteractiveShell) -> None:
     ip.register_magics(PyOpenCLMagics)
+
+
+def unload_ipython_extension(ip: InteractiveShell) -> None:
+    manager = ip.magics_manager
+    magics = manager.registry.pop("PyOpenCLMagics", None)
+    if magics is None:
+        return
+
+    for kind in ("line", "cell"):
+        for name, func in magics.magics[kind].items():
+            if manager.magics[kind].get(name) == func:
+                del manager.magics[kind][name]
+
+    if magics in ip.configurables:
+        ip.configurables.remove(magics)
