@@ -2500,6 +2500,45 @@ def test_logical_not(ctx_factory: cl.CtxFactory):
         np.logical_not(np.ones(10, dtype=dtype)))
 
 
+@pytest.mark.parametrize("dtype", [
+    np.float32,
+    np.float64,
+    np.complex64,
+    np.complex128,
+    np.int8,
+    np.int32,
+    np.int64
+])
+def test_isnan(ctx_factory: cl.CtxFactory, dtype):
+    ctx = ctx_factory()
+    cq = cl.CommandQueue(ctx)
+
+    if dtype in (np.float64, np.complex128) and not has_double_support(cq.device):
+        pytest.skip("device does not support double precision")
+
+    kind = np.dtype(dtype).kind
+    if kind == "c":
+        x_np = np.array([
+            complex(1, 2),
+            complex(np.nan, 0),
+            complex(0, np.nan),
+            complex(np.inf, 1),
+        ], dtype=dtype)
+    elif kind == "f":
+        x_np = np.array([0, 1, np.nan, np.inf, -np.inf], dtype=dtype)
+    else:
+        x_np = np.array([0, 1, 2], dtype=dtype)
+
+    x_cl = cl_array.to_device(cq, x_np)
+
+    np.testing.assert_array_equal(
+        cl_array.isnan(x_cl).get(),
+        np.isnan(x_np))
+    np.testing.assert_array_equal(
+        cl_array.isnan(x_cl[1:]).get(),
+        np.isnan(x_np[1:]))
+
+
 # {{{ test XDG_CACHE_HOME handling
 
 @pytest.mark.skipif(sys.platform == "win32",
