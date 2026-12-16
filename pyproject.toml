@@ -209,18 +209,16 @@ extend-ignore-re = [
 ]
 
 [tool.typos.default.extend-words]
+configurables = "configurables"
 # for ND Range
 ND = "ND"
 nd = "nd"
-
 # level-of-detail
 LOD = "LOD"
-
 # short for 'series'
- "ser" = "ser"
-
+ser = "ser"
 # like the numpy function
- "arange" = "arange"
+arange = "arange"
 
 [tool.typos.files]
 extend-exclude = [
