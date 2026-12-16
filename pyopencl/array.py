@@ -3328,6 +3328,28 @@ def logical_not(x, /, out=None, queue: cl.CommandQueue | None = None):
 
     return out
 
+
+def isnan(
+        x: ScalarLike | Array, /,
+        out: Array | None = None,
+        queue: cl.CommandQueue | None = None,
+    ) -> Array:
+    if np.isscalar(x):
+        out = out or empty(queue, shape=(), dtype=np.int8)
+        out[:] = np.isnan(x)
+    else:
+        queue = queue or x.queue
+        out = out or empty(queue, shape=x.shape, dtype=np.int8,
+                           allocator=x.allocator)
+
+        if x.dtype.kind in {"i", "u", "b"}:
+            out._zero_fill()
+        else:
+            knl = elementwise.get_isnan_kernel(queue.context, x.dtype)
+            elwise_kernel_runner(lambda *args, **kwargs: knl)(out, x)
+
+    return out
+
 # }}}
 
 

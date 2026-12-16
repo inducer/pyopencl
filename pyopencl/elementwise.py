@@ -1288,6 +1288,24 @@ def get_logical_not_kernel(context: cl.Context, in_dtype: np.dtype[Any]) -> cl.K
         "z[i] = (y[i] == 0)",
         name="logical_not_kernel")
 
+
+@context_dependent_memoize
+def get_isnan_kernel(
+    context: cl.Context,
+    in_dtype: np.dtype[Any],
+) -> cl.Kernel:
+    if in_dtype.kind == "c":
+        expr = "z[i] = isnan(y[i].real) || isnan(y[i].imag)"
+    else:
+        expr = "z[i] = isnan(y[i])"
+
+    return get_elwise_kernel(context, [
+        VectorArg(np.int8, "z", with_offset=True),
+        VectorArg(in_dtype, "y", with_offset=True),
+        ],
+        expr,
+        name="isnan_kernel")
+
 # }}}
 
 # vim: fdm=marker
