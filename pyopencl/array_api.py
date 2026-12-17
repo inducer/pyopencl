@@ -305,34 +305,6 @@ def _to_clbool_if_bool(obj: Any) -> Any:
 # }}}
 
 
-# {{{ kernels
-
-
-@context_dependent_memoize
-def _get_isnan_kernel(
-    context: cl.Context,
-    in_dtype: np.dtype[Any],
-) -> ElementwiseKernel:
-    from pyopencl.elementwise import ElementwiseKernel
-
-    if in_dtype.kind == "c":
-        expr = "z[i] = isnan(y[i].real) || isnan(y[i].imag)"
-    else:
-        expr = "z[i] = isnan(y[i])"
-
-    return ElementwiseKernel(
-        context,
-        [
-            VectorArg(np.int8, "z"),
-            VectorArg(in_dtype, "y"),
-        ],
-        expr,
-        name="isnan_kernel",
-    )
-
-# }}}
-
-
 # {{{ Array
 
 
@@ -1062,19 +1034,8 @@ def isinf(x: Array, /) -> Array:
 
 def isnan(x: Array, /) -> Array:
     """Tests each element of the input array for NaN."""
-    if x.dtype.kind in {"i", "u"}:
-        result = x._new_like_me(dtype=_BOOL_DTYPE)
-        result._zero_fill()
-    elif x.dtype.kind in {"f", "c"}:
-        result = x._new_like_me(dtype=_BOOL_DTYPE)
-        result._zero_fill()
-
-        knl = _get_isnan_kernel(x.context, x.dtype)
-        knl(result, x, queue=x.queue)
-    else:
-        raise ValueError(f"'isnan' requires a numeric array: {x.dtype}")
-
-    return result.view(np.bool_)
+    queue = _get_queue(x, None)
+    return cla.isnan(x, queue=queue).view(_BOOL_DTYPE)
 
 
 def less(x1: Array | float, x2: Array | float, /) -> Array:
@@ -1716,7 +1677,7 @@ def all(
     axis.
     """
     queue = _get_queue(x, None)
-    return x.all(queue=queue)
+    return x.all(queue=queue).view(_BOOL_DTYPE)
 
 
 def any(
