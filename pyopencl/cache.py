@@ -246,7 +246,7 @@ def get_dependencies(
 
 def get_file_md5sum(fname: str) -> str:
     checksum = new_hash()
-    with open(fname) as inf:
+    with open(fname, "rb") as inf:
         update_checksum(checksum, inf.read())
     return checksum.hexdigest()
 

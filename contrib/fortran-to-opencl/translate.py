@@ -1406,9 +1406,9 @@ def f2cl(source, free_form=False, strict=True,
 
 
 def f2cl_files(source_file, target_file, **kwargs):
-    with open(source_file) as inf:
+    with open(source_file, encoding="utf-8") as inf:
         mod = f2cl(inf.read(), **kwargs)
-    with open(target_file, "w") as outf:
+    with open(target_file, "w", encoding="utf-8") as outf:
         outf.write(mod)
 
 

@@ -61,7 +61,7 @@ def main():
         include_private=True,
     )
     sg.put(mod)
-    with open(output_path / "_cl_gen.pyi", "w") as outf:
+    with open(output_path / "_cl_gen.pyi", "w", encoding="utf-8") as outf:
         outf.write(sg.get())
 
 

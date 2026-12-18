@@ -609,8 +609,9 @@ class Program:
 
             if source is not None:
                 from tempfile import NamedTemporaryFile
-                with NamedTemporaryFile(mode="wt", delete=False, suffix=".cl") \
-                        as srcfile:
+                with NamedTemporaryFile(
+                    encoding="utf-8", mode="wt", delete=False, suffix=".cl"
+                ) as srcfile:
                     srcfile.write(source)
 
                 msg = msg + "\n(source saved as %s)" % srcfile.name

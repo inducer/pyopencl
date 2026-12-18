@@ -13,7 +13,7 @@ exclude_patterns = ["subst.rst"]
 copyright = "2009-21, Andreas Kloeckner"
 
 ver_dic = {}
-with open("../pyopencl/version.py") as ver_file:
+with open("../pyopencl/version.py", encoding="utf-8") as ver_file:
     ver_src = ver_file.read()
 exec(compile(ver_src, "../pyopencl/version.py", "exec"), ver_dic)
 version = ".".join(str(x) for x in ver_dic["VERSION"])

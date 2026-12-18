@@ -62,7 +62,7 @@ def main(ctx, tmp_dir, cl_str, output=None, build_options=()):
         if output in ["ptx", "sass"]:
             res = binary[binary.index(b"// Generated"):].decode("utf-8")
             if output == "sass":
-                with open(os.path.join(tmp_dir, "cl.ptx"), "w") as f:
+                with open(os.path.join(tmp_dir, "cl.ptx"), "w", encoding="utf-8") as f:
                     f.write(res)
                 tgt = re.findall(r".target sm_[0-9]*", res, re.MULTILINE)[0]
                 gpu_name = tgt[8:]
@@ -84,7 +84,7 @@ if __name__ == "__main__":
         import pyopencl as cl
         ctx = cl.create_some_context()
         cl_file = sys.argv[1]
-        with open(cl_file) as f:
+        with open(cl_file, encoding="utf-8") as f:
             cl_str = f.read()
         output = sys.argv[2] if len(sys.argv) >= 3 else None
         build_options = sys.argv[3:] if len(sys.argv) >= 4 else []
