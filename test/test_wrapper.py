@@ -20,6 +20,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 """
 
+from pathlib import Path
+from unittest.mock import Mock
+
 import numpy as np
 import numpy.linalg as la
 import pytest
@@ -766,6 +769,80 @@ def test_context_dep_memoize(ctx_factory: cl.CtxFactory):
     assert counter[0] == 1
 
 # }}}
+
+
+@pytest.mark.filterwarnings("error")
+def test_program_build_cached(ctx_factory: cl.CtxFactory, tmp_path: Path,
+                              monkeypatch: pytest.MonkeyPatch):
+    import pyopencl.cache as cache
+    import pyopencl.characterize as characterize
+
+    ctx = ctx_factory()
+    device, = ctx.devices
+    src = "__kernel void write_value(__global int *out) { out[0] = 42; }"
+    cache_dir = tmp_path / "forced"
+
+    def set_no_cache(value: bool | None) -> None:
+        monkeypatch.setattr(cl, "_PYOPENCL_NO_CACHE_ENV", value)
+        monkeypatch.setattr(cl, "_PYOPENCL_NO_CACHE", bool(value))
+
+    def was_cached(prg: cl.Program) -> bool:
+        assert prg._build_duration_info is not None
+        return prg._build_duration_info[1]
+
+    set_no_cache(None)
+    monkeypatch.setattr(characterize, "has_src_build_cache", lambda dev: True)
+    prg1 = cl.Program(ctx, src).build(cache_dir=str(cache_dir), cached=True)
+    assert not was_cached(prg1)
+    assert any(cache_dir.iterdir())
+    prg2 = cl.Program(ctx, src).build(cache_dir=str(cache_dir), cached=True)
+    assert was_cached(prg2)
+
+    set_no_cache(True)
+    with pytest.warns(UserWarning, match="PYOPENCL_NO_CACHE"):
+        prg = cl.Program(ctx, src).build(cache_dir=str(cache_dir), cached=True)
+    assert was_cached(prg)
+
+    set_no_cache(None)
+    monkeypatch.setattr(characterize, "has_src_build_cache", lambda dev: False)
+    cached_build = Mock(wraps=cache.create_built_program_from_source_cached)
+    monkeypatch.setattr(cache, "create_built_program_from_source_cached", cached_build)
+    prg = cl.Program(ctx, src).build(cached=False)
+    assert not was_cached(prg)
+    queue = cl.CommandQueue(ctx)
+    result = cl_array.empty(queue, (1,), np.int32)
+    prg.write_value(queue, (1,), None, result.data)
+    assert result.get()[0] == 42
+
+    set_no_cache(False)
+    with pytest.warns(UserWarning, match="PYOPENCL_NO_CACHE"):
+        assert not was_cached(cl.Program(ctx, src).build(cached=False))
+
+    set_no_cache(None)
+    empty_dir = tmp_path / "ignored"
+    empty_dir.mkdir()
+    with pytest.warns(UserWarning, match="cache_dir"):
+        cl.Program(ctx, src).build(cache_dir=str(empty_dir), cached=False)
+    assert not any(empty_dir.iterdir())
+
+    set_no_cache(True)
+    assert not was_cached(cl.Program(ctx, src).build(cached=False))
+    assert not was_cached(cl.Program(ctx, src).build())
+    set_no_cache(None)
+    monkeypatch.setattr(characterize, "has_src_build_cache", lambda dev: True)
+    assert not was_cached(cl.Program(ctx, src).build(cached=None))
+    cached_build.assert_not_called()
+
+    monkeypatch.setattr(characterize, "has_src_build_cache", lambda dev: False)
+    default_dir = str(tmp_path / "default")
+    assert not was_cached(cl.Program(ctx, src).build(cache_dir=default_dir))
+    assert was_cached(cl.Program(ctx, src).build(cache_dir=default_dir))
+
+    binary = prg.get_info(cl.program_info.BINARIES)[0]
+    with pytest.warns(UserWarning, match="already created"):
+        cl.Program(ctx, [device], [binary]).build(cached=True)
+    with pytest.raises(TypeError, match="'cached' must be a bool or None"):
+        cl.Program(ctx, src).build(cached="yes")
 
 
 # {{{ test_can_build_and_run_binary
