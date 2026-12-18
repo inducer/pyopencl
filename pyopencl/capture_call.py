@@ -194,7 +194,7 @@ def capture_kernel_call(
     # }}}
 
     if isinstance(output_file, str):
-        with open(output_file, "w") as outf:
+        with open(output_file, "w", encoding="utf-8") as outf:
             outf.write(cg.get())
     else:
         output_file.write(cg.get())
