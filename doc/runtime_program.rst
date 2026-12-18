@@ -16,7 +16,10 @@ Program
     compilation work is saved by this.)
     By setting the environment variable :envvar:`PYOPENCL_NO_CACHE` to any
     string that :func:`pytools.strtobool` evaluates as ``True``, this caching
-    is suppressed. No additional in-memory caching is performed. To retain the
+    is suppressed. The *cached* argument to :meth:`Program.build` overrides
+    this setting for an individual build.
+
+    No additional in-memory caching is performed. To retain the
     compiled version of a kernel in memory, simply retain the :class:`Program`
     and/or :class:`Kernel` objects.
 
@@ -67,19 +70,28 @@ Program
 
         See :class:`program_build_info` for values of *param*.
 
-    .. method:: build(options=[], devices=None, cache_dir=None)
+    .. method:: build(options=[], devices=None, cache_dir=None, cached=None)
 
         *options* is a string of compiler flags.
         Returns *self*.
 
-        If *cache_dir* is not None - built binaries are cached in an on-disk cache
-        with given path.
-        If passed *cache_dir* is None, but context of this program was created with
-        not-None cache_dir - it will be used as cache directory.
-        If passed *cache_dir* is None and context was created with None cache_dir:
-        built binaries will be cached in an on-disk cache called
-        :file:`pyopencl-compiler-cache-vN-uidNAME-pyVERSION` in the directory
-        returned by :func:`tempfile.gettempdir`.
+        *cached* controls PyOpenCL's on-disk binary cache for this build.
+
+        * ``None`` (default) uses the cache unless :envvar:`PYOPENCL_NO_CACHE`
+          is true or :func:`pyopencl.characterize.has_src_build_cache` indicates
+          that the OpenCL ICD caches source builds.
+        * ``True`` forces caching even when the ICD has its own cache. PyOpenCL
+          warns if this overrides a true :envvar:`PYOPENCL_NO_CACHE` setting.
+          If the underlying program already exists (for example, from binaries
+          or SPIR-V), this option has no effect and PyOpenCL warns.
+        * ``False`` disables PyOpenCL's cache and leaves any internal ICD cache
+          unchanged. PyOpenCL warns if :envvar:`PYOPENCL_NO_CACHE` was explicitly
+          set to a false value or if you pass a non-``None`` *cache_dir*, which
+          it ignores.
+
+        When caching is enabled, *cache_dir* specifies where to store binaries.
+        If it is ``None``, PyOpenCL uses the context's cache directory if set,
+        or its default per-user cache directory otherwise.
 
         See also :envvar:`PYOPENCL_NO_CACHE`, :envvar:`PYOPENCL_BUILD_OPTIONS`.
 
