@@ -352,7 +352,12 @@ def _options_to_bytestring(options: Sequence[str | bytes]):
 from pytools import strtobool
 
 
-_PYOPENCL_NO_CACHE = strtobool(os.environ.get("PYOPENCL_NO_CACHE", "false"))
+_PYOPENCL_NO_CACHE_ENV: bool | None = (
+    bool(strtobool(os.environ["PYOPENCL_NO_CACHE"]))
+    if "PYOPENCL_NO_CACHE" in os.environ
+    else None
+)
+_PYOPENCL_NO_CACHE: bool = bool(_PYOPENCL_NO_CACHE_ENV)
 
 _DEFAULT_BUILD_OPTIONS: list[str] = []
 _DEFAULT_INCLUDE_OPTIONS: list[str] = ["-I", _find_pyopencl_include_path()]
@@ -538,20 +543,43 @@ class Program:
               options: str | Sequence[str] | None = None,
               devices: Sequence[Device] | None = None,
               cache_dir: str | None = None,
+              cached: bool | None = None,
           ):
+        if cached is not None and not isinstance(cached, bool):
+            raise TypeError(
+                    f"'cached' must be a bool or None, got {type(cached).__name__}")
+
         options_bytes, include_path = self._process_build_options(
                 self._context, options)
 
+        if cached is False and cache_dir is not None:
+            warn("cache_dir is ignored when cached=False.", stacklevel=2)
         if cache_dir is None:
             cache_dir = getattr(self._context, "cache_dir", None)
 
-        build_descr = None
-        from pyopencl.characterize import has_src_build_cache
+        if cached is None:
+            from pyopencl.characterize import has_src_build_cache
+            use_cache = not (_PYOPENCL_NO_CACHE
+                    or has_src_build_cache(self._context.devices[0]))
+        else:
+            use_cache = cached
+            if cached and _PYOPENCL_NO_CACHE:
+                warn("Program.build(..., cached=True) overrides PYOPENCL_NO_CACHE.",
+                        stacklevel=2)
+            if cached and self._prg is not None:
+                warn("Program.build(..., cached=True) has no effect because the "
+                        "program was already created (e.g., from binaries or SPIR-V).",
+                        stacklevel=2)
+            if (not cached and not _PYOPENCL_NO_CACHE
+                    and _PYOPENCL_NO_CACHE_ENV is False):
+                warn("Program.build(..., cached=False) overrides PYOPENCL_NO_CACHE.",
+                        stacklevel=2)
 
-        if (
-                (_PYOPENCL_NO_CACHE or has_src_build_cache(self._context.devices[0]))
-                and self._prg is None):
-            if _PYOPENCL_NO_CACHE:
+        build_descr = None
+        if not use_cache and self._prg is None:
+            if cached is False:
+                build_descr = "uncached source build (cache disabled via cached=False)"
+            elif _PYOPENCL_NO_CACHE:
                 build_descr = "uncached source build (cache disabled by user)"
             else:
                 build_descr = "uncached source build (assuming cached by ICD)"
