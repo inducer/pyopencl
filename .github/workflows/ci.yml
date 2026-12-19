@@ -148,7 +148,7 @@ jobs:
                 curl -L -O https://tiker.net/ci-support-v0
                 . ci-support-v0
                 build_py_project_in_conda_env
-                (cd examples; rm -f gl_*)
+                (cd examples; rm -f gl_* marimo-*)
                 run_examples --no-require-main
 
     downstream_tests:
