@@ -967,6 +967,9 @@ def get_array_binop_kernel(context: cl.Context,
 def get_array_scalar_comparison_kernel(context: cl.Context,
                                        operator: str,
                                        dtype_a: np.dtype[Any]) -> cl.Kernel:
+    from pyopencl.array import _BOOL_DTYPE
+    dtype_a = _BOOL_DTYPE if dtype_a == np.bool_ else dtype_a
+
     return get_elwise_kernel(context, [
         VectorArg(np.int8, "out", with_offset=True),
         VectorArg(dtype_a, "a", with_offset=True),
@@ -981,6 +984,10 @@ def get_array_comparison_kernel(context: cl.Context,
                                 operator: str,
                                 dtype_a: np.dtype[Any],
                                 dtype_b: np.dtype[Any]) -> cl.Kernel:
+    from pyopencl.array import _BOOL_DTYPE
+    dtype_a = _BOOL_DTYPE if dtype_a == np.bool_ else dtype_a
+    dtype_b = _BOOL_DTYPE if dtype_b == np.bool_ else dtype_b
+
     return get_elwise_kernel(context, [
         VectorArg(np.int8, "out", with_offset=True),
         VectorArg(dtype_a, "a", with_offset=True),
