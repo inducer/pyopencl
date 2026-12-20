@@ -24,6 +24,7 @@ import numpy as np
 import pytest
 
 import pyopencl as cl
+import pyopencl.array as cl_array
 from pyopencl import clrandom, cltypes
 from pyopencl.characterize import has_double_support
 from pyopencl.tools import (
@@ -64,6 +65,26 @@ def test_clrandom_dtypes(ctx_factory, rng_class, dtype):
 
         if dtype not in (np.int32, np.int64):
             rng.normal(queue, size, dtype)
+
+
+@pytest.mark.parametrize("rng_class", [
+    clrandom.PhiloxGenerator,
+    clrandom.ThreefryGenerator])
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+def test_normal_is_finite(ctx_factory, rng_class, dtype):
+    # https://github.com/inducer/pyopencl/issues/318
+    # The uniform sample fed to Box-Muller can be exactly 0, and log(0) = -inf.
+    # With this seed and shape, PhiloxGenerator hit this for float32.
+    cl_ctx = ctx_factory()
+    if dtype == np.float64 and not has_double_support(cl_ctx.devices[0]):
+        pytest.skip("double precision not supported on this device")
+
+    with cl.CommandQueue(cl_ctx) as queue:
+        rng = rng_class(cl_ctx, seed=393)
+        result = cl_array.zeros(queue, (10000, 1000), dtype=dtype)
+
+        rng.fill_normal(result, queue=queue)
+        assert np.isfinite(result.get()).all()
 
 
 if __name__ == "__main__":
