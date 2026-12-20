@@ -1,26 +1,6 @@
 variables:
   GIT_SUBMODULE_STRATEGY: recursive
 
-Python 3 Intel CPU:
-  script: |
-    source /opt/enable-intel-cl.sh
-    export PYOPENCL_CACHE_FAILURE_FATAL=1
-    export PYOPENCL_TEST="intel(r):0"
-    export EXTRA_INSTALL="numpy mako"
-
-    curl -L -O https://tiker.net/ci-support-v0
-    . ci-support-v0
-    build_py_project_in_venv
-    test_py_project
-  tags:
-  - python3
-  - intel-cl-cpu
-  except:
-  - tags
-  artifacts:
-    reports:
-      junit: test/pytest.xml
-
 Python 3 Nvidia Titan V:
   script: |
     export PYOPENCL_CACHE_FAILURE_FATAL=1

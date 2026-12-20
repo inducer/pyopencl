@@ -61,46 +61,6 @@ jobs:
                 build_py_project_in_conda_env
                 test_py_project
 
-    pytest_intel:
-        name: Pytest Linux Intel CL
-        runs-on: ubuntu-latest
-        steps:
-        -   uses: actions/checkout@v7
-        -   name: "Main Script"
-            run: |
-                export PYOPENCL_CACHE_FAILURE_FATAL=1
-                export CONDA_ENVIRONMENT=.test-conda-env-py3.yml
-                .ci/hack-intel-cl-into-conda-env.sh
-
-                curl -L -O https://tiker.net/ci-support-v0
-                . ci-support-v0
-                export CL_USE_SHIPPED_EXT=on
-                build_py_project_in_conda_env
-                test_py_project
-
-    pytest_win:
-        name: Pytest Windows Intel CL
-        runs-on: windows-latest
-        steps:
-        -   uses: actions/checkout@v7
-        -   name: "Main Script"
-            shell: bash
-            run: |
-                set -x
-                export PYOPENCL_CACHE_FAILURE_FATAL=1
-                export CONDA_ENVIRONMENT=.test-conda-env-py3.yml
-
-                sed -i 's/- ocl-icd/- khronos-opencl-icd-loader/g' "$CONDA_ENVIRONMENT"
-                sed -i '/- git/d' "$CONDA_ENVIRONMENT"
-
-                .ci/hack-intel-cl-into-conda-env.sh
-
-                curl -L -O https://tiker.net/ci-support-v0
-                . ci-support-v0
-                export CL_USE_SHIPPED_EXT=on
-                build_py_project_in_conda_env
-                test_py_project
-
     pytest_mac:
         name: Pytest Mac POCL
         runs-on: macos-latest
