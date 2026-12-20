@@ -117,6 +117,9 @@ class Random123GeneratorBase:
     def get_gen_kernel(self, dtype, distribution):
         size_multiplier = 1
         arg_dtype = dtype
+        # Smallest nonzero value the uniform transform below can produce.
+        # Box-Muller takes log() of it, so it must not be zero.
+        min_uniform = None
 
         rng_key = (distribution, dtype)
 
@@ -124,6 +127,7 @@ class Random123GeneratorBase:
             c_type = "double"
             scale1_const = "((double) %r)" % (1/2**32)
             scale2_const = "((double) %r)" % (1/2**64)
+            min_uniform = "((double) %r)" % (1/2**64)
             if distribution == "normal":
                 transform = "box_muller"
             else:
@@ -147,6 +151,7 @@ class Random123GeneratorBase:
                     ]]:
             c_type = "float"
             scale_const = "((float) %r)" % (1/2**32)
+            min_uniform = "((float) %r)" % (1/2**32)
 
             if distribution == "normal":
                 transform = "box_muller"
@@ -218,10 +223,11 @@ class Random123GeneratorBase:
             }}
 
             #if {include_box_muller}
+            #define MIN_UNIFORM {min_uniform}
             output_vec_t box_muller(output_vec_t x)
             {{
                 #define BOX_MULLER(I, COMPA, COMPB) \
-                    output_t r##I = sqrt(-2*log(x.COMPA)); \
+                    output_t r##I = sqrt(-2*log(fmax(x.COMPA, MIN_UNIFORM))); \
                     output_t c##I; \
                     output_t s##I = sincos((output_t) (2*M_PI) * x.COMPB, &c##I);
 
@@ -279,6 +285,7 @@ class Random123GeneratorBase:
                 output_t=c_type,
                 key_length=self.key_length,
                 include_box_muller=int(distribution == "normal"),
+                min_uniform=min_uniform,
                 rng_expr=rng_expr
                 )
 
