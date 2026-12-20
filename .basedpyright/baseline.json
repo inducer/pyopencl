@@ -22935,6 +22935,14 @@
                 "code": "reportIndexIssue",
                 "range": {
                     "startColumn": 13,
+                    "endColumn": 51,
+                    "lineCount": 1
+                }
+            },
+            {
+                "code": "reportIndexIssue",
+                "range": {
+                    "startColumn": 13,
                     "endColumn": 55,
                     "lineCount": 1
                 }
