@@ -26,6 +26,7 @@ from unittest.mock import Mock
 import numpy as np
 import numpy.linalg as la
 import pytest
+from typing_extensions import override
 
 import pyopencl as cl
 import pyopencl.array as cl_array
@@ -1688,6 +1689,39 @@ def test_set_arg_none(ctx_factory: cl.CtxFactory):
     """).build()
 
     prg.sum.set_arg(0, None)
+
+
+def test_kernel_timing_with_custom_timer(ctx_factory: cl.CtxFactory):
+    from pyopencl.characterize.performance import (
+        WallTimer,
+        get_add_rate,
+        get_empty_kernel_time,
+    )
+
+    ctx = ctx_factory()
+    queue = cl.CommandQueue(ctx)
+
+    events: list[object] = []
+    elapsed = 1
+
+    class EventTimer(WallTimer):
+        @override
+        def add_event(self, evt: object):
+            events.append(evt)
+
+        @override
+        def get_elapsed(self):
+            # get_add_rate doubles the global size until the rate stops growing
+            nonlocal elapsed
+            elapsed *= 2
+            return elapsed
+
+    for func in [get_empty_kernel_time, get_add_rate]:
+        events.clear()
+        func(queue, timer_factory=EventTimer)
+
+        assert events
+        assert all(isinstance(evt, cl.Event) for evt in events)
 
 
 def test_has_extension(ctx_factory: cl.CtxFactory):
