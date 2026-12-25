@@ -23,9 +23,15 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 """
 
+from typing import TYPE_CHECKING
+
 import numpy as np
 
 import pyopencl as cl
+
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 
 # {{{ timing helpers
@@ -156,7 +162,9 @@ def get_profiling_overhead(ctx, timer_factory=None):
     return prof_time - no_prof_time, prof_time
 
 
-def get_empty_kernel_time(queue, timer_factory=None):
+def get_empty_kernel_time(
+        queue: cl.CommandQueue,
+        timer_factory: Callable[[cl.CommandQueue], Timer] | None = None):
     prg = cl.Program(queue.context, """
         __kernel void empty()
         { }
@@ -164,14 +172,14 @@ def get_empty_kernel_time(queue, timer_factory=None):
 
     knl = prg.empty
 
-    def f():
-        knl(queue, (1,), None)
+    def f() -> cl.Event:
+        return knl(queue, (1,), None)
 
     return _get_time(queue, f, timer_factory=timer_factory)
 
 
 def _get_full_machine_kernel_rate(queue, src, args, name="benchmark",
-        timer_factory=None):
+        timer_factory=None) -> float:
     prg = cl.Program(queue.context, src).build()
 
     knl = getattr(prg, name)
@@ -179,8 +187,8 @@ def _get_full_machine_kernel_rate(queue, src, args, name="benchmark",
     dev = queue.device
     global_size = 4 * dev.max_compute_units
 
-    def f():
-        knl(queue, (global_size,), None, *args)
+    def f() -> cl.Event:
+        return knl(queue, (global_size,), None, *args)
 
     rates = []
     num_dips = 0
@@ -234,7 +242,7 @@ def get_add_rate(queue, type="float", timer_factory=None):
             }
             tgt[get_local_id(0)] = val;
         }
-        """ % {"op_t": type}, ())
+        """ % {"op_t": type}, (), timer_factory=timer_factory)
 
 
 # vim: foldmethod=marker:filetype=pyopencl
