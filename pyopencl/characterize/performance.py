@@ -234,7 +234,7 @@ def get_add_rate(queue, type="float", timer_factory=None):
             }
             tgt[get_local_id(0)] = val;
         }
-        """ % {"op_t": type}, ())
+        """ % {"op_t": type}, (), timer_factory=timer_factory)
 
 
 # vim: foldmethod=marker:filetype=pyopencl

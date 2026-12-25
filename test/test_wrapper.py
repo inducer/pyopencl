@@ -1722,6 +1722,24 @@ def test_has_extension(ctx_factory: cl.CtxFactory):
     assert not generic_has_extension(holder, "")
 
 
+def test_get_add_rate_forwards_timer_factory(monkeypatch: pytest.MonkeyPatch):
+    from pyopencl.characterize import performance
+
+    calls = []
+
+    def fake_rate(queue, src, args, **kwargs):
+        calls.append(kwargs)
+        return 1
+
+    monkeypatch.setattr(performance, "_get_full_machine_kernel_rate", fake_rate)
+
+    class CustomTimer:
+        pass
+
+    performance.get_add_rate(None, timer_factory=CustomTimer)
+    assert calls == [{"timer_factory": CustomTimer}]
+
+
 if __name__ == "__main__":
     import sys
     if len(sys.argv) > 1:
