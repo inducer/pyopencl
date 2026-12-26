@@ -14641,7 +14641,7 @@
                 "code": "reportUnknownVariableType",
                 "range": {
                     "startColumn": 11,
-                    "endColumn": 33,
+                    "endColumn": 62,
                     "lineCount": 27
                 }
             },
