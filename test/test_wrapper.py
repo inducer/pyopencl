@@ -1727,7 +1727,7 @@ def test_get_add_rate_forwards_timer_factory(monkeypatch: pytest.MonkeyPatch):
 
     calls = []
 
-    def fake_rate(queue, src, args, **kwargs):
+    def fake_rate(_queue, _src, _args, **kwargs):
         calls.append(kwargs)
         return 1
 
